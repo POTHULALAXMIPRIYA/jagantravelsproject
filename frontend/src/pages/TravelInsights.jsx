@@ -3,6 +3,7 @@ import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import "./TravelInsights.css";
 import { UserContext } from "../context/UserContext";
+import { API_BASE_URL } from "../services/api.js";
 
 // ─── City positions as % of the 1024×1024 lavender India map ─────────────────
 const CITY_POSITIONS = {
@@ -65,7 +66,7 @@ export default function TravelInsights() {
     setLoading(true);
     setError(null);
     try {
-      const response = await axios.get(`http://localhost:8080/api/bookings/user/${userId}`);
+      const response = await axios.get(`${API_BASE_URL}/api/bookings/user/${userId}`);
       console.log("API Response:", response.data);
       const data = response.data || [];
       setBookings(data);

@@ -1,0 +1,45 @@
+driver_id,assigned_bus_id,display_name,status,note
+D-001,JT-R1-01,Driver 001 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-002,JT-R1-02,Driver 002 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-003,JT-R1-03,Driver 003 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-004,JT-R1-04,Driver 004 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-005,JT-R1-05,Driver 005 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-006,JT-R1-RES-01,Reserve Driver 006 (Bengaluru),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-007,JT-R1-RES-02,Reserve Driver 007 (Bengaluru),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-008,JT-R2-01,Driver 008 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-009,JT-R2-02,Driver 009 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-010,JT-R2-03,Driver 010 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-011,JT-R2-04,Driver 011 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-012,JT-R2-05,Driver 012 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-013,JT-R2-RES-01,Reserve Driver 013 (Chennai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-014,JT-R2-RES-02,Reserve Driver 014 (Chennai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-015,JT-R3-01,Driver 015 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-016,JT-R3-02,Driver 016 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-017,JT-R3-03,Driver 017 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-018,JT-R3-04,Driver 018 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-019,JT-R3-05,Driver 019 (Bengaluru),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-020,JT-R3-RES-01,Reserve Driver 020 (Bengaluru),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-021,JT-R3-RES-02,Reserve Driver 021 (Bengaluru),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-022,JT-R4-01,Driver 022 (Vijayawada),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-023,JT-R4-02,Driver 023 (Vijayawada),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-024,JT-R4-03,Driver 024 (Vijayawada),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-025,JT-R4-04,Driver 025 (Vijayawada),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-026,JT-R4-05,Driver 026 (Vijayawada),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-027,JT-R4-RES-01,Reserve Driver 027 (Vijayawada),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-028,JT-R4-RES-02,Reserve Driver 028 (Vijayawada),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-029,JT-R5-01,Driver 029 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-030,JT-R5-02,Driver 030 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-031,JT-R5-03,Driver 031 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-032,JT-R5-04,Driver 032 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-033,JT-R5-05,Driver 033 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-034,JT-R5-06,Driver 034 (Chennai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-035,JT-R5-RES-01,Reserve Driver 035 (Chennai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-036,JT-R5-RES-02,Reserve Driver 036 (Chennai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-037,JT-R6-01,Driver 037 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-038,JT-R6-02,Driver 038 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-039,JT-R6-03,Driver 039 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-040,JT-R6-04,Driver 040 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-041,JT-R6-05,Driver 041 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-042,JT-R6-06,Driver 042 (Madurai),ACTIVE,SEED RECORD - replace with real Jagan Travels driver roster
+D-043,JT-R6-RES-01,Reserve Driver 043 (Madurai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster
+D-044,JT-R6-RES-02,Reserve Driver 044 (Madurai),STANDBY,SEED RECORD - replace with real Jagan Travels driver roster

@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import "./JaganTravels.css";
 import travelMemoryBg from "../../assets/travel_memory_bg.png";
+import { API_BASE_URL } from "../../services/api.js";
 
 const getUserMobile = (user) => user?.mobile || user?.phone || user?.email || user?.username || "default_user";
 
@@ -128,7 +129,7 @@ const TravelMemoryPage = () => {
       loadMemory(foundBooking);
     } else {
       // Fallback: Query backend API to look up the booking
-      fetch("http://localhost:8080/api/bookings")
+      fetch(`${API_BASE_URL}/api/bookings`)
         .then(res => {
           if (!res.ok) throw new Error("API error");
           return res.json();

@@ -12,7 +12,6 @@ import com.jagan.service.TravelInsightsService;
 
 @RestController
 @RequestMapping("/api/insights")
-@CrossOrigin(origins = "http://localhost:5173")
 public class TravelInsightsController {
 
     @Autowired

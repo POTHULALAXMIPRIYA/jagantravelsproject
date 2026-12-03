@@ -13,7 +13,6 @@ import com.jagan.dto.BusSearchResponse;
 
 @RestController
 @RequestMapping("/api/buses")
-@CrossOrigin(origins = "*")
 public class BusController {
 
     @Autowired

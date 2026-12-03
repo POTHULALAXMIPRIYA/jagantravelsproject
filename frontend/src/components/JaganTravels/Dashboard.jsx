@@ -2,9 +2,7 @@ import React, { useState, useEffect, useContext, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { UserContext } from "../../context/UserContext.jsx";
 import axios from "axios";
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
-axios.defaults.baseURL = API_BASE_URL;
+import { API_BASE_URL } from "../../services/api.js";
 
 import "./JaganTravels.css";
 import AdminDashboard from "./AdminDashboard";

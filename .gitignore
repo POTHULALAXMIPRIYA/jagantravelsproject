@@ -1,0 +1,24 @@
+# OS & Editor
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Environment files
+.env
+.env.local
+.env.*.local
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Backend
+backend/target/
+backend/build/
+
+# Python
+__pycache__/
+*.pyc
+venv/
+.venv/

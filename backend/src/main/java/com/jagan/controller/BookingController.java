@@ -22,7 +22,6 @@ import com.jagan.repository.BookingIntentRepository;
 
 @RestController
 @RequestMapping("/api/bookings")
-@CrossOrigin("*")
 public class BookingController {
 
     @Autowired

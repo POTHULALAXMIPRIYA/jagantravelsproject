@@ -24,15 +24,15 @@ public interface BookingIntentRepository extends JpaRepository<BookingIntent, Lo
     long countAbandonedBookingIntents();
 
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT DATE(search_timestamp) AS sdate, COUNT(*) FROM booking_intent GROUP BY sdate", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "SELECT CAST(search_timestamp AS DATE) AS sdate, COUNT(*) FROM booking_intent GROUP BY sdate", nativeQuery = true)
     List<Object[]> getDailySearchStats();
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT HOUR(search_timestamp) AS hr, COUNT(*) FROM booking_intent GROUP BY hr", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "SELECT CAST(EXTRACT(HOUR FROM search_timestamp) AS INTEGER) AS hr, COUNT(*) FROM booking_intent GROUP BY hr", nativeQuery = true)
     List<Object[]> getSearchHoursDistribution();
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM booking_intent WHERE DATE(search_timestamp) >= STR_TO_DATE(?1, '%Y-%m-%d') AND DATE(search_timestamp) <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM booking_intent WHERE CAST(search_timestamp AS DATE) >= TO_DATE(?1, 'YYYY-MM-DD') AND CAST(search_timestamp AS DATE) <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countBookingIntentsBetweenDates(String startDate, String endDate);
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM booking_intent WHERE status = 'ABANDONED' AND DATE(search_timestamp) >= STR_TO_DATE(?1, '%Y-%m-%d') AND DATE(search_timestamp) <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM booking_intent WHERE status = 'ABANDONED' AND CAST(search_timestamp AS DATE) >= TO_DATE(?1, 'YYYY-MM-DD') AND CAST(search_timestamp AS DATE) <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countAbandonedBookingIntentsBetweenDates(String startDate, String endDate);
 }

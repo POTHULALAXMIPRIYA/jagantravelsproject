@@ -1,50 +1,32 @@
-const API_BASE_URL = "http://localhost:8080";
+import axios from "axios";
+
+export const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:8080";
+
+axios.defaults.baseURL = API_BASE_URL;
+
+export const apiClient = axios.create({
+  baseURL: API_BASE_URL,
+  headers: {
+    "Content-Type": "application/json",
+  },
+});
 
 export const loginApi = async (emailOrMobile, password, role) => {
-  // Since the Spring Boot backend looks up by email, we pass the login input as email.
-  const payload = {
+  const response = await apiClient.post("/api/auth/login", {
     email: emailOrMobile,
-    password: password,
-    role: role
-  };
-
-  const response = await fetch(`${API_BASE_URL}/login`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
+    password,
+    role: role?.toUpperCase(),
   });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(errorText || "Login failed");
-  }
-
-  return await response.text(); // Returns "Login Successful" or "Invalid Credentials"
+  return response.data;
 };
 
-export const signupApi = async (name, email, mobile, password, role) => {
-  const payload = {
-    name,
+export const signupApi = async (fullName, email, mobile, password, role) => {
+  const response = await apiClient.post("/api/auth/register", {
+    fullName,
     email,
     mobile,
     password,
-    role
-  };
-
-  const response = await fetch(`${API_BASE_URL}/signup`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(payload),
+    role: role?.toUpperCase(),
   });
-
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(errorText || "Signup failed");
-  }
-
-  return await response.text();
+  return response.data;
 };

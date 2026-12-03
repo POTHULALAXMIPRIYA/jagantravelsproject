@@ -15,6 +15,6 @@ public interface FailedBookingRepository extends JpaRepository<FailedBooking, Lo
     @org.springframework.data.jpa.repository.Query(value = "SELECT CONCAT(source, ' - ', destination) AS route, COUNT(*) AS failed FROM failed_booking WHERE source IS NOT NULL AND destination IS NOT NULL AND TRIM(source) != '' AND TRIM(destination) != '' GROUP BY source, destination", nativeQuery = true)
     List<Object[]> getRouteFailedBookings();
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM failed_booking WHERE DATE(timestamp) >= STR_TO_DATE(?1, '%Y-%m-%d') AND DATE(timestamp) <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM failed_booking WHERE CAST(timestamp AS DATE) >= TO_DATE(?1, 'YYYY-MM-DD') AND CAST(timestamp AS DATE) <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countFailedBookingsBetweenDates(String startDate, String endDate);
 }

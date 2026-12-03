@@ -17,7 +17,6 @@ import java.util.Map;
 
 @RestController
 @RequestMapping("/api/dynamic-pricing")
-@CrossOrigin(origins = "*")
 public class DynamicPricingController {
 
     @Autowired

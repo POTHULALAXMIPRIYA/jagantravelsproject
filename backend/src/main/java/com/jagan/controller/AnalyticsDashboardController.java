@@ -25,7 +25,6 @@ import com.jagan.repository.BusRepository;
 
 @RestController
 @RequestMapping("/api/admin/dashboard")
-@CrossOrigin("*")
 public class AnalyticsDashboardController {
 
     @Autowired

@@ -9,7 +9,6 @@ import com.jagan.repository.SeatRepository;
 
 @RestController
 @RequestMapping("/api/seats")
-@CrossOrigin(origins = "*")
 public class SeatController {
 
     @Autowired

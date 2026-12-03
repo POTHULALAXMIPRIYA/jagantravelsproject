@@ -113,18 +113,18 @@ public interface BookingRepository extends JpaRepository<Booking, Long> {
     @Query(value = "SELECT CONCAT(from_city, ' - ', to_city) AS route, COALESCE(SUM(CHAR_LENGTH(seat_number) - CHAR_LENGTH(REPLACE(seat_number, ',', '')) + 1), 0) AS passengers FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND seat_number IS NOT NULL AND TRIM(seat_number) != '' AND from_city IS NOT NULL AND to_city IS NOT NULL AND TRIM(from_city) != '' AND TRIM(to_city) != '' GROUP BY from_city, to_city", nativeQuery = true)
     List<Object[]> getRoutePassengers();
 
-    @Query(value = "SELECT COUNT(DISTINCT user_id) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND STR_TO_DATE(journey_date, '%Y-%m-%d') >= STR_TO_DATE(?1, '%Y-%m-%d') AND STR_TO_DATE(journey_date, '%Y-%m-%d') <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @Query(value = "SELECT COUNT(DISTINCT user_id) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND journey_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND TO_DATE(journey_date, 'YYYY-MM-DD') >= TO_DATE(?1, 'YYYY-MM-DD') AND TO_DATE(journey_date, 'YYYY-MM-DD') <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countPassengersBetweenDates(String startDate, String endDate);
 
-    @Query(value = "SELECT COALESCE(SUM(fare), 0) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND STR_TO_DATE(journey_date, '%Y-%m-%d') >= STR_TO_DATE(?1, '%Y-%m-%d') AND STR_TO_DATE(journey_date, '%Y-%m-%d') <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @Query(value = "SELECT COALESCE(SUM(fare), 0) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND journey_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND TO_DATE(journey_date, 'YYYY-MM-DD') >= TO_DATE(?1, 'YYYY-MM-DD') AND TO_DATE(journey_date, 'YYYY-MM-DD') <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     double sumRevenueBetweenDates(String startDate, String endDate);
 
     @Query(value = "SELECT journey_date, COUNT(*), SUM(fare) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') GROUP BY journey_date", nativeQuery = true)
     List<Object[]> getDailyBookingAndRevenueStats();
 
-    @Query(value = "SELECT COUNT(*) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND STR_TO_DATE(journey_date, '%Y-%m-%d') >= STR_TO_DATE(?1, '%Y-%m-%d') AND STR_TO_DATE(journey_date, '%Y-%m-%d') <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM bookings WHERE status NOT IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND journey_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND TO_DATE(journey_date, 'YYYY-MM-DD') >= TO_DATE(?1, 'YYYY-MM-DD') AND TO_DATE(journey_date, 'YYYY-MM-DD') <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countConfirmedBookingsBetweenDates(String startDate, String endDate);
 
-    @Query(value = "SELECT COUNT(*) FROM bookings WHERE status IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND STR_TO_DATE(journey_date, '%Y-%m-%d') >= STR_TO_DATE(?1, '%Y-%m-%d') AND STR_TO_DATE(journey_date, '%Y-%m-%d') <= STR_TO_DATE(?2, '%Y-%m-%d')", nativeQuery = true)
+    @Query(value = "SELECT COUNT(*) FROM bookings WHERE status IN ('CANCELLED', 'TRIP_CANCELLED', 'AdminCancelled', 'REFUNDED') AND journey_date ~ '^\\d{4}-\\d{2}-\\d{2}$' AND TO_DATE(journey_date, 'YYYY-MM-DD') >= TO_DATE(?1, 'YYYY-MM-DD') AND TO_DATE(journey_date, 'YYYY-MM-DD') <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countCancelledBookingsBetweenDates(String startDate, String endDate);
 }

@@ -10,7 +10,6 @@ import java.time.LocalDate;
 
 @RestController
 @RequestMapping("/api/festival")
-@CrossOrigin(origins = "*")
 public class FestivalController {
 
     @Autowired
