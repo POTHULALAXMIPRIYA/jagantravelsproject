@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+
+<head>
+
+<meta charset="UTF-8">
+
+<title>Jagan Travels</title>
+
+<style>
+
+*{
+margin:0;
+padding:0;
+box-sizing:border-box;
+font-family:Arial,sans-serif;
+}
+
+body{
+
+background:#edf2f7;
+padding:40px;
+
+}
+
+.container{
+
+max-width:720px;
+margin:auto;
+background:white;
+border-radius:20px;
+overflow:hidden;
+box-shadow:0 8px 25px rgba(0,0,0,.15);
+
+}
+
+.header{
+
+background:linear-gradient(135deg,#0f172a,#4338ca);
+padding:35px;
+text-align:center;
+color:white;
+
+}
+
+.logo{
+
+width:150px;
+margin-bottom:15px;
+
+}
+
+.title{
+
+font-size:34px;
+font-weight:bold;
+
+}
+
+.subtitle{
+
+margin-top:10px;
+font-size:18px;
+
+}
+
+.success{
+
+background:#16a34a;
+display:inline-block;
+padding:12px 28px;
+border-radius:40px;
+font-weight:bold;
+margin-top:20px;
+
+}
+
+.banner{
+
+width:100%;
+height:260px;
+object-fit:cover;
+
+}
+
+.content{
+
+padding:35px;
+
+}
+
+.content h2{
+
+color:#1e293b;
+margin-bottom:15px;
+
+}
+
+.ticket{
+
+margin-top:25px;
+border:2px dashed #d6d6d6;
+border-radius:15px;
+padding:25px;
+
+}
+
+.ticket table{
+
+width:100%;
+
+}
+
+.ticket td{
+
+padding:12px;
+border-bottom:1px solid #ececec;
+
+}
+
+.label{
+
+font-weight:bold;
+color:#666;
+
+}
+
+.value{
+
+font-weight:bold;
+color:#111827;
+
+}
+
+.fare{
+
+color:#16a34a;
+font-size:24px;
+
+}
+
+.status{
+
+background:#16a34a;
+color:white;
+padding:8px 20px;
+border-radius:30px;
+
+}
+
+.instructions{
+
+margin-top:30px;
+background:#f7fafc;
+padding:25px;
+border-radius:12px;
+
+}
+
+.instructions h3{
+
+margin-bottom:10px;
+
+}
+
+.instructions li{
+
+margin:8px;
+
+}
+
+.footer{
+
+background:#0f172a;
+color:white;
+padding:30px;
+text-align:center;
+
+}
+
+.footer h3{
+
+margin-bottom:10px;
+
+}
+
+.footer p{
+
+margin:8px;
+
+}
+
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+<div class="header">
+
+<div class="title">
+JAGAN TRAVELS
+</div>
+
+<div class="subtitle">
+Your Journey, Our Pride
+</div>
+
+<div class="success">
+
+BOOKING CONFIRMED
+
+</div>
+
+</div>
+
+<img src="cid:bus" class="banner">
+
+<div class="content">
+
+<h2>
+Hello <span th:text="${name}"></span> 👋
+</h2>
+
+<p>
+
+Your ticket has been booked successfully.
+
+</p>
+
+<div class="ticket">
+
+<table>
+
+<tr>
+
+<td class="label">Booking ID</td>
+
+<td class="value"
+th:text="${bookingId}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">From</td>
+
+<td class="value"
+th:text="${fromCity}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">To</td>
+
+<td class="value"
+th:text="${toCity}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">Journey Date</td>
+
+<td class="value"
+th:text="${journeyDate}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">Boarding Point</td>
+
+<td class="value"
+th:text="${boardingPoint}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">Dropping Point</td>
+
+<td class="value"
+th:text="${droppingPoint}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">Seat</td>
+
+<td class="value"
+th:text="${seatNo}"></td>
+
+</tr>
+
+<tr>
+
+<td class="label">Fare</td>
+
+<td class="fare">
+
+₹<span th:text="${fare}"></span>
+
+</td>
+
+</tr>
+
+<tr>
+
+<td class="label">
+
+Status
+
+</td>
+
+<td>
+
+<span class="status">
+
+CONFIRMED
+
+</span>
+
+</td>
+
+</tr>
+
+</table>
+
+</div>
+
+<div class="instructions">
+
+<h3>
+
+Travel Instructions
+
+</h3>
+
+<ul>
+
+<li>
+
+Reach boarding point 30 minutes before departure.
+
+</li>
+
+<li>
+
+Carry a Government ID proof.
+
+</li>
+
+<li>
+
+Show this email while boarding.
+
+</li>
+
+<li>
+
+Follow crew instructions.
+
+</li>
+
+</ul>
+
+</div>
+
+</div>
+
+<div class="footer">
+
+<h3>
+
+Need Help?
+
+</h3>
+
+<p>
+
+📞 +91 9876543210
+
+</p>
+
+<p>
+
+✉ support@jagantravels.com
+
+</p>
+
+<p>
+
+🌐 www.jagantravels.com
+
+</p>
+
+<br>
+
+<b>
+
+Have a Safe Journey ❤️
+
+</b>
+
+</div>
+
+</div>
+
+</body>
+
+</html>
