@@ -1,0 +1,43 @@
+festival_id,name,type,region,start_date,end_date,impact,observed_window_uplift_pct,observed_pre_rush_uplift_pct,observed_peak_day_uplift_pct,recommended_price_uplift_pct
+F23-01,New Year,national,India,2023-01-01,2023-01-01,high,,,,20
+F23-02,Sankranti / Pongal,regional,AP/TN/KA,2023-01-14,2023-01-16,high,,,,20
+F23-03,Republic Day,national,India,2023-01-26,2023-01-26,medium,,,,10
+F23-04,Maha Shivaratri,regional,India,2023-02-18,2023-02-18,medium,,,,10
+F23-05,Holi,national,India,2023-03-08,2023-03-08,high,,,,20
+F23-06,Ugadi / Gudi Padwa,regional,AP/KA/MH,2023-03-22,2023-03-22,high,,,,20
+F23-07,Sri Rama Navami,regional,AP/TN,2023-03-30,2023-03-30,medium,,,,10
+F23-08,Good Friday,national,India,2023-04-07,2023-04-07,medium,4.6,15.8,256.8,10
+F23-09,Id-ul-Fitr (Ramzan),national,India,2023-04-22,2023-04-22,high,-15.3,-16.5,54.2,20
+F23-10,May Day,regional,TN/KA,2023-05-01,2023-05-01,low,4.8,1.1,178.8,5
+F23-11,Bakrid (Id-ul-Zuha),national,India,2023-06-29,2023-06-29,medium,11.9,17.3,151.1,10
+F23-12,Independence Day,national,India,2023-08-15,2023-08-15,high,34.8,19.4,680.2,20
+F23-13,Onam,regional,KL/TN,2023-08-29,2023-08-29,medium,28.1,22.8,511.8,10
+F23-14,Krishna Janmashtami,national,India,2023-09-07,2023-09-07,medium,15.4,23.3,223.0,10
+F23-15,Vinayaka Chavithi,regional,AP/TN/KA/MH,2023-09-18,2023-09-19,high,8.7,9.4,362.9,20
+F23-16,Gandhi Jayanti,national,India,2023-10-02,2023-10-02,medium,33.9,21.8,448.6,10
+F23-17,Dussehra / Vijayadashami,national,India,2023-10-22,2023-10-24,high,28.7,42.2,501.4,20
+F23-18,Diwali (Deepavali),national,India,2023-11-12,2023-11-13,high,26.1,42.0,799.1,20
+F23-19,Christmas,national,India,2023-12-25,2023-12-25,high,48.6,47.5,587.8,20
+F24-01,New Year,national,India,2024-01-01,2024-01-01,high,24.2,11.2,407.9,20
+F24-02,Sankranti / Pongal,regional,AP/TN/KA,2024-01-14,2024-01-16,high,9.2,16.2,389.3,20
+F24-03,Republic Day,national,India,2024-01-26,2024-01-26,medium,19.1,38.6,361.3,10
+F24-04,Maha Shivaratri,regional,India,2024-03-08,2024-03-08,medium,1.5,10.4,159.6,10
+F24-05,Holi,national,India,2024-03-25,2024-03-25,high,14.3,8.3,428.9,20
+F24-06,Good Friday,national,India,2024-03-29,2024-03-29,medium,12.2,25.8,348.3,10
+F24-07,Ugadi / Gudi Padwa,regional,AP/KA/MH,2024-04-09,2024-04-09,high,-1.1,-2.9,120.9,20
+F24-08,Id-ul-Fitr (Ramzan),national,India,2024-04-11,2024-04-11,high,1.5,4.2,120.9,20
+F24-09,Sri Rama Navami,regional,AP/TN,2024-04-17,2024-04-17,medium,6.8,8.1,243.5,10
+F24-10,May Day,regional,TN/KA,2024-05-01,2024-05-01,low,-1.8,2.0,122.7,5
+F24-11,Bakrid (Id-ul-Zuha),national,India,2024-06-17,2024-06-17,medium,12.6,11.3,161.3,10
+F24-12,Independence Day,national,India,2024-08-15,2024-08-15,high,39.0,47.7,351.1,20
+F24-13,Krishna Janmashtami,national,India,2024-08-26,2024-08-26,medium,14.7,15.1,151.5,10
+F24-14,Vinayaka Chavithi,regional,AP/TN/KA/MH,2024-09-07,2024-09-07,high,11.3,23.4,364.6,20
+F24-15,Onam,regional,KL/TN,2024-09-15,2024-09-15,medium,16.0,21.5,189.5,10
+F24-16,Gandhi Jayanti,national,India,2024-10-02,2024-10-02,medium,11.7,10.9,206.5,10
+F24-17,Dussehra / Vijayadashami,national,India,2024-10-11,2024-10-12,high,17.9,28.4,449.1,20
+F24-18,Diwali (Deepavali),national,India,2024-10-31,2024-11-01,high,17.6,39.6,598.8,20
+F24-19,Christmas,national,India,2024-12-25,2024-12-25,high,35.3,38.8,582.7,20
+F25-01,New Year,national,India,2025-01-01,2025-01-01,high,,,,20
+F25-02,Sankranti / Pongal,regional,AP/TN/KA,2025-01-13,2025-01-15,high,,,,20
+F25-03,Republic Day,national,India,2025-01-26,2025-01-26,medium,,,,10
+F25-04,Maha Shivaratri,regional,India,2025-02-26,2025-02-26,medium,,,,10
