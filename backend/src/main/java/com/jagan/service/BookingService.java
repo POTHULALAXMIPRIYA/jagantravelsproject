@@ -40,6 +40,12 @@ public class BookingService {
     @Autowired
     private PredictionScheduler predictionScheduler;
 
+    @Autowired
+    private FleetService fleetService;
+
+    @Autowired
+    private TripScheduleRepository tripScheduleRepository;
+
     private LocalDate parseDate(String travelDate) {
         try {
             if (travelDate.contains("-")) {
@@ -147,8 +153,11 @@ public class BookingService {
         Bus bus = busRepository.findById(booking.getBusId())
                 .orElseThrow(() -> new RuntimeException("Bus not found"));
 
-        // 1. Check capacity
-        if (bus.getAvailableSeats() <= 0) {
+        // 1. Check capacity (per-date TripSchedule first, fallback to global Bus seats)
+        LocalDate parsedJourneyDate = parseDate(booking.getJourneyDate());
+        Optional<TripSchedule> scheduleOpt = tripScheduleRepository.findByBusIdAndJourneyDate(bus.getId(), parsedJourneyDate);
+        int currentAvail = scheduleOpt.map(TripSchedule::getAvailableSeats).orElse(bus.getAvailableSeats());
+        if (currentAvail <= 0 || (scheduleOpt.isPresent() && "CANCELLED".equalsIgnoreCase(scheduleOpt.get().getScheduleStatus()))) {
             FailedBooking fb = new FailedBooking();
             fb.setUserId(booking.getUserId());
             fb.setBusId(booking.getBusId());
@@ -234,6 +243,21 @@ public class BookingService {
         }
 
         Booking savedBooking = bookingRepository.save(booking);
+
+        // Sync per-date TripSchedule seat inventory in PostgreSQL
+        try {
+            int seatCount = 1;
+            if (savedBooking.getSeatNumber() != null && !savedBooking.getSeatNumber().isBlank()) {
+                seatCount = (int) java.util.Arrays.stream(savedBooking.getSeatNumber().split(","))
+                        .map(String::trim)
+                        .filter(s -> !s.isEmpty() && !s.equalsIgnoreCase("null"))
+                        .count();
+                if (seatCount <= 0) seatCount = 1;
+            }
+            fleetService.onSeatsBooked(bus.getId(), parsedJourneyDate, seatCount);
+        } catch (Exception e) {
+            System.err.println("Failed to sync trip_schedules on booking: " + e.getMessage());
+        }
 
         // Update User Loyalty stats dynamically
         try {

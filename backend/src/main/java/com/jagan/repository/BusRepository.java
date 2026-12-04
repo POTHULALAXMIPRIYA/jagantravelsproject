@@ -20,4 +20,8 @@ public interface BusRepository extends JpaRepository<Bus, Long> {
     List<String> findAllDistinctCities();
 
     List<Bus> findBySourceIgnoreCaseAndDestinationIgnoreCase(String source, String destination);
+
+    java.util.Optional<Bus> findByBusCode(String busCode);
+
+    List<Bus> findByFleetStatusIgnoreCase(String fleetStatus);
 }

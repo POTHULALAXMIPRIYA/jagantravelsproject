@@ -25,6 +25,18 @@ public class Bus {
     private int totalSeats;
     private int availableSeats;
 
+    @Column(name = "bus_code")
+    private String busCode;
+
+    @Column(name = "route_code")
+    private String routeCode;
+
+    @Column(name = "home_hub")
+    private String homeHub;
+
+    @Column(name = "fleet_status")
+    private String fleetStatus = "ACTIVE";
+
     @OneToMany(mappedBy="bus", cascade = CascadeType.ALL, fetch = FetchType.LAZY)
     private List<BoardingPoint> boardingPoints;
 
@@ -131,5 +143,37 @@ public class Bus {
 
     public void setDroppingPoints(List<DroppingPoint> droppingPoints) {
         this.droppingPoints = droppingPoints;
+    }
+
+    public String getBusCode() {
+        return busCode;
+    }
+
+    public void setBusCode(String busCode) {
+        this.busCode = busCode;
+    }
+
+    public String getRouteCode() {
+        return routeCode;
+    }
+
+    public void setRouteCode(String routeCode) {
+        this.routeCode = routeCode;
+    }
+
+    public String getHomeHub() {
+        return homeHub;
+    }
+
+    public void setHomeHub(String homeHub) {
+        this.homeHub = homeHub;
+    }
+
+    public String getFleetStatus() {
+        return fleetStatus;
+    }
+
+    public void setFleetStatus(String fleetStatus) {
+        this.fleetStatus = fleetStatus;
     }
 }

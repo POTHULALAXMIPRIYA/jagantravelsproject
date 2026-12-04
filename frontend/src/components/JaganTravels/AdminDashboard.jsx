@@ -4,7 +4,18 @@ import { UserContext } from "../../context/UserContext.jsx";
 import axios from "axios";
 import { API_BASE_URL } from "../../services/api.js";
 
-const CITIES = ["Chennai", "Bangalore", "Coimbatore", "Madurai", "Trichy", "Hyderabad", "Salem"];
+const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
+
+const POC_ROUTE_OPTIONS = [
+  "Bengaluru -> Chennai",
+  "Chennai -> Bengaluru",
+  "Bengaluru -> Vijayawada",
+  "Vijayawada -> Bengaluru",
+  "Chennai -> Madurai",
+  "Madurai -> Chennai",
+  "Chennai -> Hyderabad",
+  "Chennai -> Coimbatore"
+];
 
 const calculateDuration = (depTime, arrTime) => {
   if (!depTime || !arrTime) return "7h 30m";
@@ -188,14 +199,18 @@ export default function AdminDashboard({ showAlert }) {
       );
       const mapped = (response.data || []).map((bus) => ({
         ...bus,
-        id: bus.id || bus.busId || Math.floor(Math.random() * 1000) + 1,
+        id: bus.id || bus.busId,
         name: bus.busName || bus.name,
         from: bus.source || bus.from,
         to: bus.destination || bus.to,
         dep: bus.departureTime || bus.dep,
         arr: bus.arrivalTime || bus.arr,
         price: bus.fare !== undefined ? bus.fare : bus.price,
-        seats: bus.availableSeats !== undefined ? bus.availableSeats : (bus.seats || 36),
+        totalSeats: bus.totalSeats || bus.seats || 40,
+        seats: bus.totalSeats || bus.availableSeats || bus.seats || 40,
+        fleetStatus: bus.fleetStatus || "ACTIVE",
+        busCode: bus.busCode || `BUS-${bus.id}`,
+        homeHub: bus.homeHub || bus.source || bus.from,
         isPrimo: bus.isPrimo !== undefined ? bus.isPrimo : true,
         isAc: bus.isAc !== undefined ? bus.isAc : true,
         isSleeper: bus.isSleeper !== undefined ? bus.isSleeper : true,
@@ -412,13 +427,15 @@ export default function AdminDashboard({ showAlert }) {
   const [editingBus, setEditingBus] = useState(null);
   const [newBusForm, setNewBusForm] = useState({
     name: "",
-    from: "Chennai",
-    to: "Bangalore",
+    from: "Bengaluru",
+    to: "Chennai",
     dep: "22:00",
     arr: "05:30",
     duration: "7h 30m",
-    price: 1000,
-    seats: 36,
+    price: 1100,
+    seats: 40,
+    fleetStatus: "ACTIVE",
+    homeHub: "Bengaluru",
     rating: 4.5,
     isPrimo: false,
     freeCancellation: true,
@@ -481,42 +498,68 @@ export default function AdminDashboard({ showAlert }) {
   const [adminChatMessage, setAdminChatMessage] = useState("");
   const [chatUpdate, setChatUpdate] = useState(0);
 
-  const [drivers, setDrivers] = useState(() => {
-    const data = localStorage.getItem("jt_drivers");
-    if (!data) {
-      const defaultDrivers = [
-        { id: "DRV-101", name: "Ramesh Kumar", phone: "9876543210", license: "DL-1234567890", experience: 12, status: "Available" },
-        { id: "DRV-102", name: "Suresh Singh", phone: "8765432109", license: "DL-2345678901", experience: 8, status: "On Duty" },
-        { id: "DRV-103", name: "Anil Sharma", phone: "7654321098", license: "DL-3456789012", experience: 15, status: "Leave" },
-        { id: "DRV-104", name: "Vijay Yadav", phone: "6543210987", license: "DL-4567890123", experience: 5, status: "Available" }
-      ];
-      localStorage.setItem("jt_drivers", JSON.stringify(defaultDrivers));
-      return defaultDrivers;
-    }
-    return JSON.parse(data) || [];
+  const [drivers, setDrivers] = useState([]);
+  const [assignments, setAssignments] = useState([]);
+  const [tripSchedules, setTripSchedules] = useState([]);
+  const [pocRoutes, setPocRoutes] = useState([]);
+  const [availabilityFilter, setAvailabilityFilter] = useState(() => {
+    const d = new Date();
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, "0");
+    const dd = String(d.getDate()).padStart(2, "0");
+    return {
+      source: "Bengaluru",
+      destination: "Chennai",
+      date: `${yyyy}-${mm}-${dd}`
+    };
+  });
+  const [routeAvailability, setRouteAvailability] = useState(null);
+  const [busFormAvailability, setBusFormAvailability] = useState(null);
+
+  const normalizeDriverRecord = (d) => ({
+    ...d,
+    license: d.licenseNumber || d.license || "",
+    experience: d.experienceYears !== undefined ? d.experienceYears : (d.experience || 0),
+    homeHub: d.homeHub || "",
+    preferredRoutes: d.preferredRoutes || ""
   });
 
-  const [assignments, setAssignments] = useState(() => {
-    const data = localStorage.getItem("jt_driver_assignments");
-    if (!data) {
-      const defaultAssignments = [
-        {
-          id: "ASG-201",
-          driverId: "DRV-102",
-          driverName: "Suresh Singh",
-          busId: 2,
-          busName: "Jagan Scania AC Seater (2+2)",
-          route: "Chennai → Bangalore",
-          dep: "14:30",
-          arr: "21:45",
-          date: "2026-06-18"
-        }
-      ];
-      localStorage.setItem("jt_driver_assignments", JSON.stringify(defaultAssignments));
-      return defaultAssignments;
-    }
-    return JSON.parse(data) || [];
+  const normalizeAssignmentRecord = (a) => ({
+    ...a,
+    date: a.journeyDate || a.date || "",
+    dep: a.departureTime || a.dep || "",
+    arr: a.arrivalTime || a.arr || ""
   });
+
+  const fetchFleetData = async (scheduleDateOverride) => {
+    try {
+      const targetDate = scheduleDateOverride || occupancyDate;
+      const [drvRes, asgRes, schedRes, routeRes] = await Promise.all([
+        axios.get("/api/admin/fleet/drivers"),
+        axios.get("/api/admin/fleet/assignments"),
+        axios.get("/api/admin/fleet/schedules", { params: { date: targetDate } }),
+        axios.get("/api/admin/fleet/routes")
+      ]);
+      setDrivers((drvRes.data || []).map(normalizeDriverRecord));
+      setAssignments((asgRes.data || []).map(normalizeAssignmentRecord));
+      setTripSchedules(schedRes.data || []);
+      setPocRoutes(routeRes.data || []);
+    } catch (err) {
+      console.error("Error fetching PostgreSQL fleet data:", err);
+    }
+  };
+
+  const fetchRouteAvailability = async (src, dest, dt, dep, arr, setter) => {
+    if (!src || !dest) return;
+    try {
+      const res = await axios.get("/api/admin/fleet/availability", {
+        params: { source: src, destination: dest, date: dt, dep: dep || undefined, arr: arr || undefined }
+      });
+      setter(res.data || null);
+    } catch (err) {
+      console.error("Error fetching route availability:", err);
+    }
+  };
 
   const [confirmModal, setConfirmModal] = useState({ show: false, message: "", onConfirm: null });
   const [editingDriver, setEditingDriver] = useState(null);
@@ -525,31 +568,55 @@ export default function AdminDashboard({ showAlert }) {
     phone: "",
     license: "",
     experience: "",
+    homeHub: "Bengaluru",
+    preferredRoutes: "Bengaluru -> Chennai, Chennai -> Bengaluru",
     status: "Available"
   });
 
   const [assignForm, setAssignForm] = useState({
     driverId: "",
     busId: "",
-    date: ""
+    date: availabilityFilter.date
   });
 
   const [driverSearchQuery, setDriverSearchQuery] = useState("");
   const [driverStatusFilter, setDriverStatusFilter] = useState("All");
+  const [driverRouteFilter, setDriverRouteFilter] = useState("All");
   const [showDriverFormModal, setShowDriverFormModal] = useState(false);
   const [viewingDriverDetail, setViewingDriverDetail] = useState(null);
 
-  const saveDrivers = (newDrivers) => {
-    setDrivers(newDrivers);
-    localStorage.setItem("jt_drivers", JSON.stringify(newDrivers));
-  };
+  useEffect(() => {
+    fetchFleetData(occupancyDate);
+  }, [occupancyDate, adminTab]);
 
-  const saveAssignments = (newAssignments) => {
-    setAssignments(newAssignments);
-    localStorage.setItem("jt_driver_assignments", JSON.stringify(newAssignments));
-  };
+  useEffect(() => {
+    if (adminTab === "driver-mgmt") {
+      const selectedBus = assignForm.busId ? buses.find(b => Number(b.id) === Number(assignForm.busId)) : null;
+      if (selectedBus && assignForm.date) {
+        fetchRouteAvailability(
+          selectedBus.from, selectedBus.to, assignForm.date,
+          selectedBus.dep, selectedBus.arr, setRouteAvailability
+        );
+      } else {
+        fetchRouteAvailability(
+          availabilityFilter.source, availabilityFilter.destination, availabilityFilter.date,
+          null, null, setRouteAvailability
+        );
+      }
+    } else if (adminTab === "add-bus") {
+      fetchRouteAvailability(
+        newBusForm.from, newBusForm.to, occupancyDate,
+        newBusForm.dep, newBusForm.arr, setBusFormAvailability
+      );
+    }
+  }, [
+    adminTab, availabilityFilter, assignForm.busId, assignForm.date,
+    newBusForm.from, newBusForm.to, newBusForm.dep, newBusForm.arr,
+    occupancyDate, buses, drivers.length, assignments.length
+  ]);
 
   const timesOverlap = (dep1, arr1, dep2, arr2) => {
+    if (!dep1 || !arr1 || !dep2 || !arr2) return false;
     const toMinutes = (timeStr) => {
       const [h, m] = timeStr.split(":").map(Number);
       return h * 60 + m;
@@ -558,47 +625,53 @@ export default function AdminDashboard({ showAlert }) {
     let end1 = toMinutes(arr1);
     const start2 = toMinutes(dep2);
     let end2 = toMinutes(arr2);
-    
+
     if (end1 < start1) end1 += 24 * 60;
     if (end2 < start2) end2 += 24 * 60;
-    
+
     return (start1 < end2 && start2 < end1);
   };
 
-  const handleAddOrEditDriver = (e) => {
+  const handleAddOrEditDriver = async (e) => {
     e.preventDefault();
     if (!driverForm.name.trim() || !driverForm.phone.trim() || !driverForm.license.trim() || !driverForm.experience) {
       showAlert("Please fill in all driver fields.");
       return;
     }
 
-    if (editingDriver) {
-      const updated = drivers.map(d => d.id === editingDriver.id ? {
-        ...d,
-        name: driverForm.name.trim(),
-        phone: driverForm.phone.trim(),
-        license: driverForm.license.trim(),
-        experience: parseInt(driverForm.experience, 10),
-        status: driverForm.status
-      } : d);
-      saveDrivers(updated);
-      showAlert("Driver updated successfully!");
-    } else {
-      const newDrv = {
-        id: `DRV-${Math.floor(100 + Math.random() * 900)}`,
-        name: driverForm.name.trim(),
-        phone: driverForm.phone.trim(),
-        license: driverForm.license.trim(),
-        experience: parseInt(driverForm.experience, 10),
-        status: driverForm.status || "Available"
-      };
-      saveDrivers([...drivers, newDrv]);
-      showAlert("Driver added successfully!");
-    }
+    const payload = {
+      name: driverForm.name.trim(),
+      phone: driverForm.phone.trim(),
+      licenseNumber: driverForm.license.trim(),
+      experienceYears: parseInt(driverForm.experience, 10) || 1,
+      homeHub: driverForm.homeHub || "Bengaluru",
+      preferredRoutes: driverForm.preferredRoutes.trim(),
+      status: driverForm.status || "Available"
+    };
 
-    setEditingDriver(null);
-    setDriverForm({ name: "", phone: "", license: "", experience: "", status: "Available" });
-    setShowDriverFormModal(false);
+    try {
+      if (editingDriver) {
+        await axios.put(`/api/admin/fleet/drivers/${editingDriver.id}`, payload);
+        showAlert("Driver updated successfully!");
+      } else {
+        await axios.post("/api/admin/fleet/drivers", payload);
+        showAlert("Driver added successfully!");
+      }
+      await fetchFleetData(occupancyDate);
+      setEditingDriver(null);
+      setDriverForm({
+        name: "",
+        phone: "",
+        license: "",
+        experience: "",
+        homeHub: "Bengaluru",
+        preferredRoutes: "",
+        status: "Available"
+      });
+      setShowDriverFormModal(false);
+    } catch (err) {
+      showAlert(err.response?.data?.message || "Failed to save driver.");
+    }
   };
 
   const handleEditDriverClick = (drv) => {
@@ -606,9 +679,11 @@ export default function AdminDashboard({ showAlert }) {
     setDriverForm({
       name: drv.name,
       phone: drv.phone,
-      license: drv.license,
-      experience: drv.experience.toString(),
-      status: drv.status
+      license: drv.license || drv.licenseNumber || "",
+      experience: String(drv.experience !== undefined ? drv.experience : (drv.experienceYears || 5)),
+      homeHub: drv.homeHub || "Bengaluru",
+      preferredRoutes: drv.preferredRoutes || "",
+      status: drv.status || "Available"
     });
     setShowDriverFormModal(true);
   };
@@ -616,19 +691,22 @@ export default function AdminDashboard({ showAlert }) {
   const handleDeleteDriver = (id) => {
     setConfirmModal({
       show: true,
-      message: "Are you sure you want to delete this driver?",
-      onConfirm: () => {
-        const nextDrivers = drivers.filter(d => d.id !== id);
-        saveDrivers(nextDrivers);
-        const nextAssignments = assignments.filter(a => a.driverId !== id);
-        saveAssignments(nextAssignments);
-        showAlert("Driver deleted successfully.");
-        setConfirmModal({ show: false, message: "", onConfirm: null });
+      message: "Are you sure you want to delete this driver from the shared database?",
+      onConfirm: async () => {
+        try {
+          await axios.delete(`/api/admin/fleet/drivers/${id}`);
+          await fetchFleetData(occupancyDate);
+          showAlert("Driver deleted successfully.");
+        } catch (err) {
+          showAlert(err.response?.data?.message || "Failed to delete driver.");
+        } finally {
+          setConfirmModal({ show: false, message: "", onConfirm: null });
+        }
       }
     });
   };
 
-  const handleAssignDriverSubmit = (e) => {
+  const handleAssignDriverSubmit = async (e) => {
     e.preventDefault();
     const { driverId, busId, date } = assignForm;
     if (!driverId || !busId || !date) {
@@ -636,90 +714,34 @@ export default function AdminDashboard({ showAlert }) {
       return;
     }
 
-    const driver = drivers.find(d => d.id === driverId);
-    const bus = allBuses.find(b => b.id === Number(busId));
-
-    if (!driver || !bus) {
-      showAlert("Selected driver or bus not found.");
-      return;
+    try {
+      await axios.post("/api/admin/fleet/assignments", {
+        driverId: Number(driverId),
+        busId: Number(busId),
+        date
+      });
+      await fetchFleetData(date);
+      showAlert("Driver assigned and schedule synced in PostgreSQL!");
+      setAssignForm(prev => ({ ...prev, driverId: "", busId: "" }));
+    } catch (err) {
+      showAlert(err.response?.data?.message || "Failed to assign driver.");
     }
-
-    const conflict = assignments.find(a => {
-      return a.driverId === driverId && 
-             a.date === date && 
-             timesOverlap(bus.dep, bus.arr, a.dep, a.arr);
-    });
-
-    if (conflict) {
-      showAlert("Driver is already assigned to another bus during this time.");
-      return;
-    }
-
-    const existingAsgIndex = assignments.findIndex(a => a.busId === bus.id && a.date === date);
-    let updatedAssignments = [...assignments];
-    let updatedDrivers = [...drivers];
-
-    if (existingAsgIndex !== -1) {
-      // Overwrite existing assignment (change driver)
-      const oldAsg = assignments[existingAsgIndex];
-      const oldDriverId = oldAsg.driverId;
-
-      updatedAssignments[existingAsgIndex] = {
-        ...oldAsg,
-        driverId: driver.id,
-        driverName: driver.name
-      };
-
-      // Set new driver to On Duty
-      updatedDrivers = updatedDrivers.map(d => d.id === driver.id ? { ...d, status: "On Duty" } : d);
-
-      // Check if old driver has any other duties
-      const hasOtherDuties = updatedAssignments.some(a => a.driverId === oldDriverId && a.id !== oldAsg.id);
-      if (!hasOtherDuties) {
-        updatedDrivers = updatedDrivers.map(d => d.id === oldDriverId ? { ...d, status: "Available" } : d);
-      }
-    } else {
-      // Create new assignment
-      const newAssignment = {
-        id: `ASG-${Math.floor(100 + Math.random() * 900)}`,
-        driverId: driver.id,
-        driverName: driver.name,
-        busId: bus.id,
-        busName: bus.name,
-        route: `${bus.from} → ${bus.to}`,
-        dep: bus.dep,
-        arr: bus.arr,
-        date: date
-      };
-      updatedAssignments.push(newAssignment);
-      updatedDrivers = updatedDrivers.map(d => d.id === driverId ? { ...d, status: "On Duty" } : d);
-    }
-
-    saveDrivers(updatedDrivers);
-    saveAssignments(updatedAssignments);
-    showAlert("Driver assigned successfully!");
-    setAssignForm({ driverId: "", busId: "", date: "" });
   };
 
   const handleRemoveAssignment = (asgId) => {
     setConfirmModal({
       show: true,
       message: "Are you sure you want to remove this driver assignment?",
-      onConfirm: () => {
-        const asg = assignments.find(a => a.id === asgId);
-        const nextAssignments = assignments.filter(a => a.id !== asgId);
-        saveAssignments(nextAssignments);
-
-        if (asg) {
-          const driverId = asg.driverId;
-          const otherAssignments = nextAssignments.filter(a => a.driverId === driverId);
-          if (otherAssignments.length === 0) {
-            const updatedDrivers = drivers.map(d => d.id === driverId ? { ...d, status: "Available" } : d);
-            saveDrivers(updatedDrivers);
-          }
+      onConfirm: async () => {
+        try {
+          await axios.delete(`/api/admin/fleet/assignments/${asgId}`);
+          await fetchFleetData(occupancyDate);
+          showAlert("Assignment removed successfully.");
+        } catch (err) {
+          showAlert(err.response?.data?.message || "Failed to remove assignment.");
+        } finally {
+          setConfirmModal({ show: false, message: "", onConfirm: null });
         }
-        showAlert("Assignment removed successfully.");
-        setConfirmModal({ show: false, message: "", onConfirm: null });
       }
     });
   };
@@ -949,99 +971,86 @@ export default function AdminDashboard({ showAlert }) {
     }
   }, [chatUpdate, selectedChatUser, adminTab]);
 
-  const handleSaveBusSubmit = (e) => {
+  const handleSaveBusSubmit = async (e) => {
     e.preventDefault();
     if (!newBusForm.name.trim() || !newBusForm.dep || !newBusForm.arr) {
       showAlert("Please fill in Bus Name, Departure, and Arrival timings.");
       return;
     }
 
-    let duration = newBusForm.duration;
-    if (!duration) {
-      duration = "7h 30m";
-    }
+    const totalSeats = parseInt(newBusForm.seats, 10) || 40;
+    const busTypeParts = [
+      newBusForm.isAc ? "AC" : "Non-AC",
+      newBusForm.isSleeper ? "Sleeper (2+1)" : (newBusForm.isSeater ? "Seater (2+2)" : "Hybrid")
+    ];
 
-    let updatedBuses;
-    if (editingBus) {
-      updatedBuses = allBuses.map((b) =>
-        b.id === editingBus.id ? { ...b, ...newBusForm } : b
-      );
-      const updatedAssignments = assignments.map(a => a.busId === editingBus.id ? {
-        ...a,
-        busName: newBusForm.name,
-        route: `${newBusForm.from} → ${newBusForm.to}`,
-        dep: newBusForm.dep,
-        arr: newBusForm.arr
-      } : a);
-      saveAssignments(updatedAssignments);
-      showAlert("Bus details updated successfully!");
-    } else {
-      const newBus = {
-        ...newBusForm,
-        id: `bus-${Date.now()}`,
-        seats: parseInt(newBusForm.seats, 10) || 36,
-        price: parseInt(newBusForm.price, 10) || 800,
-        rating: 4.5
-      };
-      updatedBuses = [newBus, ...allBuses];
-      showAlert("New Bus added successfully!");
-    }
+    const payload = {
+      busName: newBusForm.name.trim(),
+      busType: busTypeParts.join(" "),
+      source: newBusForm.from,
+      destination: newBusForm.to,
+      departureTime: newBusForm.dep,
+      arrivalTime: newBusForm.arr,
+      fare: parseFloat(newBusForm.price) || 1000,
+      totalSeats,
+      availableSeats: totalSeats,
+      fleetStatus: newBusForm.fleetStatus || "ACTIVE",
+      homeHub: newBusForm.homeHub || newBusForm.from
+    };
 
-    localStorage.setItem("jt_buses", JSON.stringify(updatedBuses));
-    setEditingBus(null);
-    setNewBusForm({
-      name: "",
-      from: "Chennai",
-      to: "Bangalore",
-      dep: "22:00",
-      arr: "05:30",
-      duration: "7h 30m",
-      price: 1000,
-      seats: 36,
-      rating: 4.5,
-      isPrimo: false,
-      freeCancellation: true,
-      isAc: true,
-      isSleeper: true,
-      isSeater: false,
-      isHybrid: false,
-      hasSingleSeats: true
-    });
-    setAdminTab("buses");
+    try {
+      if (editingBus) {
+        await axios.put(`/api/buses/${editingBus.id}`, payload);
+        showAlert("Bus details and per-date schedules updated in PostgreSQL!");
+      } else {
+        await axios.post("/api/buses", payload);
+        showAlert("New Bus and 14-day per-date schedules saved to PostgreSQL!");
+      }
+      await fetchBuses();
+      await fetchFleetData(occupancyDate);
+      setEditingBus(null);
+      setNewBusForm({
+        name: "",
+        from: "Bengaluru",
+        to: "Chennai",
+        dep: "22:00",
+        arr: "05:30",
+        duration: "7h 30m",
+        price: 1100,
+        seats: 40,
+        fleetStatus: "ACTIVE",
+        homeHub: "Bengaluru",
+        rating: 4.5,
+        isPrimo: false,
+        freeCancellation: true,
+        isAc: true,
+        isSleeper: true,
+        isSeater: false,
+        isHybrid: false,
+        hasSingleSeats: true
+      });
+      setAdminTab("buses");
+    } catch (err) {
+      showAlert(err.response?.data?.message || "Failed to save bus to database.");
+    }
   };
 
   const handleDeleteBus = (busId) => {
     setConfirmModal({
       show: true,
-      message: "Are you sure you want to delete this bus schedule?",
-      onConfirm: () => {
-        const updated = allBuses.filter((b) => b.id !== busId);
-        localStorage.setItem("jt_buses", JSON.stringify(updated));
-
-        const remainingAssignments = assignments.filter(a => a.busId !== busId);
-        const deletedAssignments = assignments.filter(a => a.busId === busId);
-        
-        let driverStatusUpdated = false;
-        const nextDrivers = drivers.map(d => {
-          const isDeletedDriver = deletedAssignments.some(a => a.driverId === d.id);
-          if (isDeletedDriver) {
-            const hasOtherDuties = remainingAssignments.some(a => a.driverId === d.id);
-            if (!hasOtherDuties) {
-              driverStatusUpdated = true;
-              return { ...d, status: "Available" };
-            }
-          }
-          return d;
-        });
-
-        if (driverStatusUpdated) {
-          saveDrivers(nextDrivers);
+      message: "Are you sure you want to delete this bus and its per-date schedules from PostgreSQL?",
+      onConfirm: async () => {
+        try {
+          await axios.delete(`/api/buses/${busId}`);
+          await fetchBuses();
+          await fetchFleetData(occupancyDate);
+          showAlert("Bus schedule deleted successfully!");
+          setAdminTab("buses");
+        } catch (err) {
+          showAlert(err.response?.data?.message || "Failed to delete bus.");
+        } finally {
+          setConfirmModal({ show: false, message: "", onConfirm: null });
         }
-        saveAssignments(remainingAssignments);
-
-        showAlert("Bus schedule deleted successfully!");
-        setAdminTab("buses");
-        setConfirmModal({ show: false, message: "", onConfirm: null });
       }
     });
   };
@@ -1054,9 +1063,11 @@ export default function AdminDashboard({ showAlert }) {
       to: bus.to,
       dep: bus.dep,
       arr: bus.arr,
-      duration: bus.duration,
+      duration: bus.duration || calculateDuration(bus.dep, bus.arr),
       price: bus.price,
-      seats: bus.seats,
+      seats: bus.totalSeats || bus.seats || 40,
+      fleetStatus: bus.fleetStatus || "ACTIVE",
+      homeHub: bus.homeHub || bus.from,
       rating: bus.rating || 4.5,
       isPrimo: bus.isPrimo || false,
       freeCancellation: bus.freeCancellation !== false,
@@ -1210,26 +1221,12 @@ export default function AdminDashboard({ showAlert }) {
         });
       });
 
-      const remainingAssignments = (assignments || []).filter(a => !(a.busId === busToCancel.id && isSameDate(a.date, dateToCancel)));
-      const cancelledAssignments = (assignments || []).filter(a => a.busId === busToCancel.id && isSameDate(a.date, dateToCancel));
-      
-      let driverStatusUpdated = false;
-      const nextDrivers = (drivers || []).map(d => {
-        const isCancelledDriver = cancelledAssignments.some(a => a.driverId === d.id);
-        if (isCancelledDriver) {
-          const hasOtherDuties = remainingAssignments.some(a => a.driverId === d.id);
-          if (!hasOtherDuties) {
-            driverStatusUpdated = true;
-            return { ...d, status: "Available" };
-          }
-        }
-        return d;
-      });
-      
-      if (driverStatusUpdated) {
-        saveDrivers(nextDrivers);
+      const cancelledAssignments = (assignments || []).filter(a => Number(a.busId) === Number(busToCancel.id) && isSameDate(a.date, dateToCancel));
+      if (cancelledAssignments.length > 0) {
+        Promise.all(
+          cancelledAssignments.map(a => axios.delete(`/api/admin/fleet/assignments/${a.id}`).catch(() => {}))
+        ).then(() => fetchFleetData(occupancyDate));
       }
-      saveAssignments(remainingAssignments);
     } catch (err) {
       console.error("Local storage trip cancellation failed:", err);
     }
@@ -1739,28 +1736,33 @@ export default function AdminDashboard({ showAlert }) {
                   {buses.map((bus) => (
                     <tr key={bus.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
                       <td style={{ padding: "12px" }}>
-                        <div style={{ fontWeight: "700", color: "#1e293b" }}>{bus.busName || bus.name}</div>
-                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>ID: {bus.id}</div>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                          <span style={{ fontWeight: "700", color: "#1e293b" }}>{bus.busName || bus.name}</span>
+                          <span style={{
+                            background: bus.fleetStatus === "RESERVE" ? "#fef3c7" : "#ecfdf5",
+                            color: bus.fleetStatus === "RESERVE" ? "#92400e" : "#065f46",
+                            fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800"
+                          }}>
+                            {bus.fleetStatus || "ACTIVE"}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{bus.busCode || `ID: ${bus.id}`} · Hub: {bus.homeHub || bus.source || bus.from}</div>
                         {bus.isPrimo && <span style={{ background: "#fef3c7", color: "#d97706", fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", textTransform: "uppercase" }}>Primo</span>}
                         {(() => {
-                          const todayDateStr = (() => {
-                            const d = new Date();
-                            const yyyy = d.getFullYear();
-                            const mm = String(d.getMonth() + 1).padStart(2, "0");
-                            const dd = String(d.getDate()).padStart(2, "0");
-                            return `${yyyy}-${mm}-${dd}`;
-                          })();
-                          const activeAsg = assignments.find(a => a.busId === bus.id && a.date === todayDateStr);
+                          const activeAsg = assignments.find(a => Number(a.busId) === Number(bus.id) && a.date === occupancyDate);
                           if (activeAsg) {
-                            const drv = drivers.find(d => d.id === activeAsg.driverId);
-                            if (drv) {
-                              return (
-                                <div style={{ marginTop: "6px", background: "#f8fafc", padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.72rem" }}>
-                                  <div style={{ fontWeight: "700", color: "#0f172a" }}>Driver: {drv.name}</div>
-                                  <div style={{ color: "#475569" }}>Exp: {drv.experience} Yrs · Status: <span style={{ color: drv.status === "On Duty" ? "#1e40af" : "#059669", fontWeight: "700" }}>{drv.status}</span></div>
-                                </div>
-                              );
-                            }
+                            const drv = drivers.find(d => Number(d.id) === Number(activeAsg.driverId));
+                            const drvName = drv ? drv.name : activeAsg.driverName;
+                            return (
+                              <div style={{ marginTop: "6px", background: "#f8fafc", padding: "6px 10px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.72rem" }}>
+                                <div style={{ fontWeight: "700", color: "#0f172a" }}>Driver ({occupancyDate}): {drvName}</div>
+                                {drv && (
+                                  <div style={{ color: "#475569" }}>
+                                    Prefers: {drv.preferredRoutes || drv.homeHub || "Any"} · <span style={{ color: drv.status === "On Duty" ? "#1e40af" : "#059669", fontWeight: "700" }}>{drv.status}</span>
+                                  </div>
+                                )}
+                              </div>
+                            );
                           }
                           return null;
                         })()}
@@ -1819,7 +1821,8 @@ export default function AdminDashboard({ showAlert }) {
                       </td>
                       <td style={{ padding: "12px", minWidth: "150px" }}>
                         {(() => {
-                           const bookedCount = backendBookings.filter(
+                           const dateSchedule = tripSchedules.find(ts => Number(ts.busId) === Number(bus.id));
+                           const bookedFromBookings = backendBookings.filter(
                              (bk) =>
                               Number(bk.busId) === Number(bus.id) &&
                               isSameDate(bk.journeyDate || bk.date, occupancyDate) &&
@@ -1828,7 +1831,8 @@ export default function AdminDashboard({ showAlert }) {
                               bk.status !== "TRIP_CANCELLED" &&
                               bk.status !== "REFUNDED"
                            ).length;
-                           const totalSeats = bus.seats || 36;
+                           const totalSeats = dateSchedule ? dateSchedule.totalSeats : (bus.totalSeats || bus.seats || 40);
+                           const bookedCount = dateSchedule ? Math.max(dateSchedule.bookedSeats || 0, bookedFromBookings) : bookedFromBookings;
                            const occupancyPct = Math.min(100, Math.round((bookedCount / totalSeats) * 100));
                            
                            let barColor = "#059669"; // Green
@@ -1988,12 +1992,54 @@ export default function AdminDashboard({ showAlert }) {
             <input
               type="number"
               value={newBusForm.seats}
-              onChange={(e) => setNewBusForm({ ...newBusForm, seats: parseInt(e.target.value, 10) || 36 })}
-              placeholder="e.g. 36"
+              onChange={(e) => setNewBusForm({ ...newBusForm, seats: parseInt(e.target.value, 10) || 40 })}
+              placeholder="e.g. 40"
               style={{ padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
               required
             />
           </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            <label style={{ fontWeight: "700", fontSize: "0.85rem", color: "#475569" }}>Fleet Assignment Role</label>
+            <select
+              value={newBusForm.fleetStatus}
+              onChange={(e) => setNewBusForm({ ...newBusForm, fleetStatus: e.target.value })}
+              style={{ padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+            >
+              <option value="ACTIVE">ACTIVE (Creates 14-day daily schedules)</option>
+              <option value="RESERVE">RESERVE (Standby pool for extra-bus alerts)</option>
+            </select>
+          </div>
+
+          <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
+            <label style={{ fontWeight: "700", fontSize: "0.85rem", color: "#475569" }}>Home Hub City</label>
+            <select
+              value={newBusForm.homeHub}
+              onChange={(e) => setNewBusForm({ ...newBusForm, homeHub: e.target.value })}
+              style={{ padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1" }}
+            >
+              {CITIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          {busFormAvailability && (
+            <div style={{ gridColumn: "span 2", padding: "14px 16px", background: "#eff6ff", borderRadius: "10px", border: "1.5px solid #bfdbfe", display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: "12px", fontSize: "0.85rem" }}>
+              <div>
+                <strong style={{ color: "#1e3a8a" }}>Crew & Bus Readiness ({newBusForm.from} ➔ {newBusForm.to} on {occupancyDate}):</strong>
+                <div style={{ color: "#1e40af", marginTop: "4px" }}>
+                  Scheduled Buses: <strong>{busFormAvailability.busesScheduledOnDateCount}</strong> · Free Reserve Buses: <strong>{busFormAvailability.reserveBusesFreeCount}</strong>
+                </div>
+              </div>
+              <div style={{ textAlign: "right" }}>
+                <div style={{ color: "#065f46", fontWeight: "800" }}>
+                  Free Drivers Matching Preferred Route: {busFormAvailability.driversFreePreferredCount} / {busFormAvailability.driversFreeCount} Free
+                </div>
+                <div style={{ color: "#475569", fontSize: "0.78rem" }}>
+                  Occupied on Duty: {busFormAvailability.driversOccupiedCount} · On Leave: {busFormAvailability.driversOnLeaveCount}
+                </div>
+              </div>
+            </div>
+          )}
 
           <div style={{ gridColumn: "span 2", display: "flex", flexDirection: "column", gap: "6px" }}>
             <label style={{ fontWeight: "700", fontSize: "0.85rem", color: "#475569" }}>Seating Configuration Layout *</label>
@@ -3121,20 +3167,105 @@ export default function AdminDashboard({ showAlert }) {
         const leaveDriversCount = drivers.filter(d => d.status === "Leave").length;
 
         const filteredDriversList = drivers.filter(d => {
-          const matchesSearch = 
-            d.name.toLowerCase().includes(driverSearchQuery.toLowerCase()) ||
-            d.license.toLowerCase().includes(driverSearchQuery.toLowerCase()) ||
-            assignments.some(a => a.driverId === d.id && a.busName.toLowerCase().includes(driverSearchQuery.toLowerCase()));
+          const prefText = (d.preferredRoutes || "").toLowerCase();
+          const hubText = (d.homeHub || "").toLowerCase();
+          const matchesSearch =
+            (d.name || "").toLowerCase().includes(driverSearchQuery.toLowerCase()) ||
+            (d.license || "").toLowerCase().includes(driverSearchQuery.toLowerCase()) ||
+            (d.driverCode || "").toLowerCase().includes(driverSearchQuery.toLowerCase()) ||
+            prefText.includes(driverSearchQuery.toLowerCase()) ||
+            hubText.includes(driverSearchQuery.toLowerCase()) ||
+            assignments.some(a => Number(a.driverId) === Number(d.id) && (a.busName || "").toLowerCase().includes(driverSearchQuery.toLowerCase()));
 
           const matchesStatus = driverStatusFilter === "All" || d.status === driverStatusFilter;
-          return matchesSearch && matchesStatus;
+          const matchesRoute = driverRouteFilter === "All" ||
+            prefText.replace("→", "->").includes(driverRouteFilter.toLowerCase()) ||
+            prefText.replace("→", "->").includes(driverRouteFilter.split("->").reverse().map(s => s.trim()).join(" -> ").toLowerCase());
+          return matchesSearch && matchesStatus && matchesRoute;
         });
+
+        const rankedAssignableDrivers = routeAvailability && routeAvailability.freeDriversRanked
+          ? routeAvailability.freeDriversRanked
+          : drivers.filter(d => d.status !== "Leave");
 
         return (
           <div style={{ display: "flex", flexDirection: "column", gap: "24px", textAlign: "left" }}>
             <div>
-              <h3 style={{ margin: "0 0 4px 0", fontSize: "1.3rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Driver Management Dashboard</h3>
-              <p style={{ margin: 0, color: "#64748b", fontSize: "0.85rem", fontWeight: "600" }}>Manage drivers, schedule shifts, and assign them to buses</p>
+              <h3 style={{ margin: "0 0 4px 0", fontSize: "1.3rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Shared Driver & Fleet Operations (PostgreSQL)</h3>
+              <p style={{ margin: 0, color: "#64748b", fontSize: "0.85rem", fontWeight: "600" }}>Track which driver is on which route, occupied vs. free counts, and assign new buses by route preference</p>
+            </div>
+
+            <div style={{ background: "#f8fafc", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "18px" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: "12px", marginBottom: "14px" }}>
+                <div>
+                  <h4 style={{ margin: 0, fontSize: "0.98rem", fontWeight: "800", color: "#0f172a" }}>Route & Date Availability Checker (Preferred Route First)</h4>
+                  <span style={{ fontSize: "0.78rem", color: "#64748b" }}>See occupied vs. free drivers and reserve buses before creating or dispatching extra trips</span>
+                </div>
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
+                  <select
+                    value={availabilityFilter.source}
+                    onChange={(e) => setAvailabilityFilter(prev => ({ ...prev, source: e.target.value }))}
+                    style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
+                  >
+                    {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <span style={{ fontWeight: "800", color: "#64748b" }}>➔</span>
+                  <select
+                    value={availabilityFilter.destination}
+                    onChange={(e) => setAvailabilityFilter(prev => ({ ...prev, destination: e.target.value }))}
+                    style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
+                  >
+                    {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                  </select>
+                  <input
+                    type="date"
+                    value={availabilityFilter.date}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAvailabilityFilter(prev => ({ ...prev, date: val }));
+                      setAssignForm(prev => ({ ...prev, date: val }));
+                    }}
+                    style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
+                  />
+                </div>
+              </div>
+
+              {routeAvailability && (
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "12px" }}>
+                  <div style={{ background: "#ffffff", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Route Scheduled Buses</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e293b" }}>{routeAvailability.busesScheduledOnDateCount} buses</div>
+                    <div style={{ fontSize: "0.74rem", color: "#475569" }}>{routeAvailability.availableSeatsTotal} / {routeAvailability.scheduledSeatsTotal} seats open</div>
+                  </div>
+                  <div style={{ background: "#ecfdf5", padding: "12px", borderRadius: "10px", border: "1px solid #a7f3d0" }}>
+                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#065f46", textTransform: "uppercase" }}>Free • Preferred Route</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#064e3b" }}>{routeAvailability.driversFreePreferredCount}</div>
+                    <div style={{ fontSize: "0.74rem", color: "#047857" }}>Out of {routeAvailability.driversFreeCount} total free drivers</div>
+                  </div>
+                  <div style={{ background: "#eff6ff", padding: "12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
+                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Occupied Drivers ({routeAvailability.date})</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e3a8a" }}>{routeAvailability.driversOccupiedCount}</div>
+                    <div style={{ fontSize: "0.74rem", color: "#1d4ed8" }}>Assigned to active duties</div>
+                  </div>
+                  <div style={{ background: "#fffbeb", padding: "12px", borderRadius: "10px", border: "1px solid #fde68a" }}>
+                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#92400e", textTransform: "uppercase" }}>Reserve Buses Free</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#78350f" }}>{routeAvailability.reserveBusesFreeCount}</div>
+                    <div style={{ fontSize: "0.74rem", color: "#b45309" }}>Ready for extra trips</div>
+                  </div>
+                </div>
+              )}
+
+              {routeAvailability && routeAvailability.occupiedDrivers && routeAvailability.occupiedDrivers.length > 0 && (
+                <div style={{ marginTop: "12px", paddingTop: "10px", borderTop: "1px dashed #cbd5e1", fontSize: "0.78rem", color: "#334155" }}>
+                  <strong style={{ color: "#1e3a8a" }}>Currently Occupied on {routeAvailability.date}:</strong>{" "}
+                  {routeAvailability.occupiedDrivers.map((od, i) => (
+                    <span key={od.id}>
+                      {i > 0 ? " · " : ""}
+                      <strong>{od.name}</strong> ({od.assignedRoute}, {od.departureTime}-{od.arrivalTime})
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
 
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "20px" }}>
@@ -3164,7 +3295,15 @@ export default function AdminDashboard({ showAlert }) {
                     type="button" 
                     onClick={() => {
                       setEditingDriver(null);
-                      setDriverForm({ name: "", phone: "", license: "", experience: "", status: "Available" });
+                      setDriverForm({
+                        name: "",
+                        phone: "",
+                        license: "",
+                        experience: "",
+                        homeHub: "Bengaluru",
+                        preferredRoutes: "Bengaluru -> Chennai, Chennai -> Bengaluru",
+                        status: "Available"
+                      });
                       setShowDriverFormModal(true);
                     }}
                     style={{ padding: "8px 14px", background: "#cf2e2e", color: "#ffffff", border: "none", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "700", cursor: "pointer" }}
@@ -3173,14 +3312,22 @@ export default function AdminDashboard({ showAlert }) {
                   </button>
                 </div>
 
-                <div style={{ display: "flex", gap: "10px", marginBottom: "14px" }}>
+                <div style={{ display: "flex", gap: "10px", marginBottom: "14px", flexWrap: "wrap" }}>
                   <input 
                     type="text" 
-                    placeholder="Search by name, license, bus..." 
+                    placeholder="Search by name, code, hub, preferred route..." 
                     value={driverSearchQuery}
                     onChange={(e) => setDriverSearchQuery(e.target.value)}
-                    style={{ flex: 1, padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem" }}
+                    style={{ flex: 1, minWidth: "180px", padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem" }}
                   />
+                  <select
+                    value={driverRouteFilter}
+                    onChange={(e) => setDriverRouteFilter(e.target.value)}
+                    style={{ padding: "8px 12px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600", color: "#475569" }}
+                  >
+                    <option value="All">All Preferred Routes</option>
+                    {POC_ROUTE_OPTIONS.map(r => <option key={r} value={r}>{r}</option>)}
+                  </select>
                   <select
                     value={driverStatusFilter}
                     onChange={(e) => setDriverStatusFilter(e.target.value)}
@@ -3198,6 +3345,7 @@ export default function AdminDashboard({ showAlert }) {
                     <thead>
                       <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0" }}>
                         <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Driver ID / Name</th>
+                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Route Preference / Hub</th>
                         <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Contact / License</th>
                         <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Exp (Yrs)</th>
                         <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Status</th>
@@ -3220,7 +3368,11 @@ export default function AdminDashboard({ showAlert }) {
                           <tr key={drv.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                             <td style={{ padding: "10px" }}>
                               <div style={{ fontWeight: "700", color: "#1e293b" }}>{drv.name}</div>
-                              <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{drv.id}</div>
+                              <div style={{ fontSize: "0.72rem", color: "#64748b" }}>{drv.driverCode || drv.id}</div>
+                            </td>
+                            <td style={{ padding: "10px" }}>
+                              <div style={{ fontWeight: "700", color: "#0f172a", fontSize: "0.78rem" }}>{drv.preferredRoutes || "Any Route"}</div>
+                              <div style={{ fontSize: "0.7rem", color: "#64748b" }}>Hub: {drv.homeHub || "Not set"}</div>
                             </td>
                             <td style={{ padding: "10px" }}>
                               <div style={{ fontWeight: "600", color: "#334155" }}>{drv.phone}</div>
@@ -3262,7 +3414,7 @@ export default function AdminDashboard({ showAlert }) {
                       })}
                       {filteredDriversList.length === 0 && (
                         <tr>
-                          <td colSpan="5" style={{ padding: "24px", textAlign: "center", color: "#64748b" }}>No drivers found.</td>
+                          <td colSpan="6" style={{ padding: "24px", textAlign: "center", color: "#64748b" }}>No drivers found.</td>
                         </tr>
                       )}
                     </tbody>
@@ -3275,21 +3427,6 @@ export default function AdminDashboard({ showAlert }) {
                 
                 <form onSubmit={handleAssignDriverSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
                   <div>
-                    <label style={{ display: "block", fontSize: "0.8rem", fontWeight: "700", color: "#475569", marginBottom: "6px" }}>Select Driver</label>
-                    <select
-                      value={assignForm.driverId}
-                      onChange={(e) => setAssignForm(prev => ({ ...prev, driverId: e.target.value }))}
-                      required
-                      style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", boxSizing: "border-box" }}
-                    >
-                      <option value="">-- Choose Driver --</option>
-                      {drivers.map(d => (
-                        <option key={d.id} value={d.id}>{d.name} ({d.status})</option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
                     <label style={{ display: "block", fontSize: "0.8rem", fontWeight: "700", color: "#475569", marginBottom: "6px" }}>Select Bus Schedule</label>
                     <select
                       value={assignForm.busId}
@@ -3299,7 +3436,9 @@ export default function AdminDashboard({ showAlert }) {
                     >
                       <option value="">-- Choose Bus --</option>
                       {allBuses.map(b => (
-                        <option key={b.id} value={b.id}>{b.name} - {b.from}➔{b.to} ({b.dep})</option>
+                        <option key={b.id} value={b.id}>
+                          {b.busCode ? `[${b.busCode}] ` : ""}{b.name} - {b.from}➔{b.to} ({b.dep}){b.fleetStatus === "RESERVE" ? " [RESERVE]" : ""}
+                        </option>
                       ))}
                     </select>
                   </div>
@@ -3313,6 +3452,26 @@ export default function AdminDashboard({ showAlert }) {
                       required
                       style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", boxSizing: "border-box" }}
                     />
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.8rem", fontWeight: "700", color: "#475569", marginBottom: "6px" }}>
+                      Select Driver (Free & Preferred First)
+                    </label>
+                    <select
+                      value={assignForm.driverId}
+                      onChange={(e) => setAssignForm(prev => ({ ...prev, driverId: e.target.value }))}
+                      required
+                      style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", boxSizing: "border-box" }}
+                    >
+                      <option value="">-- Choose Free Driver ({rankedAssignableDrivers.length} available) --</option>
+                      {rankedAssignableDrivers.map(d => (
+                        <option key={d.id} value={d.id}>
+                          {d.matchesPreferredRoute ? "★ Preferred • " : (d.matchesHomeHub ? "● Hub Match • " : "")}
+                          {d.name} ({d.driverCode || d.id}, {d.experienceYears || d.experience || 0}y{d.preferredRoutes ? ` · ${d.preferredRoutes.split(",")[0]}` : ""})
+                        </option>
+                      ))}
+                    </select>
                   </div>
 
                   <button 
@@ -3371,7 +3530,7 @@ export default function AdminDashboard({ showAlert }) {
 
             {showDriverFormModal && (
               <div style={{ position: "fixed", top: 0, left: 0, width: "100vw", height: "100vh", background: "rgba(15, 23, 42, 0.6)", backdropFilter: "blur(4px)", display: "flex", alignItems: "center", justifyContent: "center", zIndex: 9999 }}>
-                <div style={{ background: "#ffffff", padding: "30px", borderRadius: "20px", width: "400px", border: "1.5px solid #e2e8f0" }}>
+                <div style={{ background: "#ffffff", padding: "30px", borderRadius: "20px", width: "440px", maxWidth: "92vw", maxHeight: "90vh", overflowY: "auto", border: "1.5px solid #e2e8f0" }}>
                   <h3 style={{ margin: "0 0 20px 0", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>{editingDriver ? "Edit Driver Details" : "Add New Driver"}</h3>
                   <form onSubmit={handleAddOrEditDriver} style={{ display: "flex", flexDirection: "column", gap: "15px" }}>
                     <div>
@@ -3419,6 +3578,51 @@ export default function AdminDashboard({ showAlert }) {
                       />
                     </div>
                     <div>
+                      <label style={{ fontSize: "0.8rem", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Home Hub City</label>
+                      <select
+                        value={driverForm.homeHub}
+                        onChange={(e) => setDriverForm(prev => ({ ...prev, homeHub: e.target.value }))}
+                        style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                      >
+                        {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label style={{ fontSize: "0.8rem", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Preferred Routes (comma-separated or tap below)</label>
+                      <input
+                        type="text"
+                        value={driverForm.preferredRoutes}
+                        onChange={(e) => setDriverForm(prev => ({ ...prev, preferredRoutes: e.target.value }))}
+                        placeholder="e.g. Bengaluru -> Chennai, Chennai -> Bengaluru"
+                        style={{ width: "100%", padding: "10px", borderRadius: "8px", border: "1px solid #cbd5e1", boxSizing: "border-box" }}
+                      />
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: "5px", marginTop: "6px" }}>
+                        {POC_ROUTE_OPTIONS.slice(0, 6).map(r => {
+                          const active = (driverForm.preferredRoutes || "").toLowerCase().includes(r.toLowerCase());
+                          return (
+                            <button
+                              key={r}
+                              type="button"
+                              onClick={() => {
+                                const cur = (driverForm.preferredRoutes || "").split(",").map(s => s.trim()).filter(Boolean);
+                                const exists = cur.some(x => x.toLowerCase() === r.toLowerCase());
+                                const next = exists ? cur.filter(x => x.toLowerCase() !== r.toLowerCase()) : [...cur, r];
+                                setDriverForm(prev => ({ ...prev, preferredRoutes: next.join(", ") }));
+                              }}
+                              style={{
+                                padding: "3px 8px", borderRadius: "999px", fontSize: "0.7rem", fontWeight: "700", cursor: "pointer",
+                                border: active ? "1px solid #059669" : "1px solid #cbd5e1",
+                                background: active ? "#ecfdf5" : "#f8fafc",
+                                color: active ? "#065f46" : "#475569"
+                              }}
+                            >
+                              {active ? "✓ " : "+ "}{r}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    <div>
                       <label style={{ fontSize: "0.8rem", fontWeight: "700", color: "#475569", display: "block", marginBottom: "5px" }}>Status</label>
                       <select
                         value={driverForm.status}
@@ -3461,7 +3665,13 @@ export default function AdminDashboard({ showAlert }) {
                       <strong style={{ color: "#1e293b" }}>Name: </strong> {viewingDriverDetail.name}
                     </div>
                     <div>
-                      <strong style={{ color: "#1e293b" }}>Driver ID: </strong> {viewingDriverDetail.id}
+                      <strong style={{ color: "#1e293b" }}>Driver ID: </strong> {viewingDriverDetail.driverCode || viewingDriverDetail.id}
+                    </div>
+                    <div>
+                      <strong style={{ color: "#1e293b" }}>Home Hub: </strong> {viewingDriverDetail.homeHub || "Not specified"}
+                    </div>
+                    <div>
+                      <strong style={{ color: "#1e293b" }}>Preferred Routes: </strong> {viewingDriverDetail.preferredRoutes || "Any route"}
                     </div>
                     <div>
                       <strong style={{ color: "#1e293b" }}>Phone: </strong> {viewingDriverDetail.phone}

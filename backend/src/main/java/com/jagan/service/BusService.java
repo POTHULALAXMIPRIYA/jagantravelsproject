@@ -35,6 +35,9 @@ public class BusService {
     @Autowired
     private com.jagan.repository.UserRepository userRepository;
 
+    @Autowired
+    private com.jagan.repository.TripScheduleRepository tripScheduleRepository;
+
     // Backward compatibility for old API
     public List<Bus> searchBuses(String source, String destination, String travelDate) {
         System.out.println("=== BusService Backward Compatible Search ===");
@@ -49,7 +52,36 @@ public class BusService {
 
         String trimmedSource = source != null ? source.trim() : "";
         String trimmedDestination = destination != null ? destination.trim() : "";
-        List<Bus> buses = busRepository.findBySourceIgnoreCaseAndDestinationIgnoreCase(trimmedSource, trimmedDestination);
+        String formattedDate = (travelDate != null && !travelDate.isBlank()) ? parseDate(travelDate).toString() : LocalDate.now().toString();
+        LocalDate parsedTravelDate = parseDate(formattedDate);
+
+        // Filter buses for route, keeping active buses + any reserve/extra bus explicitly scheduled on parsedTravelDate
+        List<Bus> candidateBuses = new ArrayList<>();
+        Set<Long> seenBusIds = new HashSet<>();
+        for (Bus b : busRepository.findBySourceIgnoreCaseAndDestinationIgnoreCase(trimmedSource, trimmedDestination)) {
+            Optional<com.jagan.entity.TripSchedule> schedOpt = tripScheduleRepository.findByBusIdAndJourneyDate(b.getId(), parsedTravelDate);
+            if ("RESERVE".equalsIgnoreCase(b.getFleetStatus())) {
+                if (schedOpt.isPresent() && !"CANCELLED".equalsIgnoreCase(schedOpt.get().getScheduleStatus())) {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                }
+            } else {
+                if (schedOpt.isEmpty() || !"CANCELLED".equalsIgnoreCase(schedOpt.get().getScheduleStatus())) {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                }
+            }
+        }
+        for (com.jagan.entity.TripSchedule ts : tripScheduleRepository.findBySourceCityIgnoreCaseAndDestinationCityIgnoreCaseAndJourneyDate(
+                trimmedSource, trimmedDestination, parsedTravelDate)) {
+            if (!"CANCELLED".equalsIgnoreCase(ts.getScheduleStatus()) && !seenBusIds.contains(ts.getBusId())) {
+                busRepository.findById(ts.getBusId()).ifPresent(b -> {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                });
+            }
+        }
+        List<Bus> buses = candidateBuses;
         
         for (Bus bus : buses) {
             PricingService.FareBreakdown fareBreakdown = pricingService.calculateFare(bus, travelDate, null);
@@ -104,7 +136,36 @@ public class BusService {
         String trimmedSource = sourceCity != null ? sourceCity.trim() : "";
         String trimmedDestination = destinationCity != null ? destinationCity.trim() : "";
 
-        List<Bus> buses = busRepository.findBySourceIgnoreCaseAndDestinationIgnoreCase(trimmedSource, trimmedDestination);
+        String formattedDate = (travelDate != null && !travelDate.isBlank()) ? parseDate(travelDate).toString() : LocalDate.now().toString();
+        LocalDate parsedTravelDate = parseDate(formattedDate);
+
+        // Filter buses for route, keeping active buses + any reserve/extra bus explicitly scheduled on parsedTravelDate
+        List<Bus> candidateBuses = new ArrayList<>();
+        Set<Long> seenBusIds = new HashSet<>();
+        for (Bus b : busRepository.findBySourceIgnoreCaseAndDestinationIgnoreCase(trimmedSource, trimmedDestination)) {
+            Optional<com.jagan.entity.TripSchedule> schedOpt = tripScheduleRepository.findByBusIdAndJourneyDate(b.getId(), parsedTravelDate);
+            if ("RESERVE".equalsIgnoreCase(b.getFleetStatus())) {
+                if (schedOpt.isPresent() && !"CANCELLED".equalsIgnoreCase(schedOpt.get().getScheduleStatus())) {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                }
+            } else {
+                if (schedOpt.isEmpty() || !"CANCELLED".equalsIgnoreCase(schedOpt.get().getScheduleStatus())) {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                }
+            }
+        }
+        for (com.jagan.entity.TripSchedule ts : tripScheduleRepository.findBySourceCityIgnoreCaseAndDestinationCityIgnoreCaseAndJourneyDate(
+                trimmedSource, trimmedDestination, parsedTravelDate)) {
+            if (!"CANCELLED".equalsIgnoreCase(ts.getScheduleStatus()) && !seenBusIds.contains(ts.getBusId())) {
+                busRepository.findById(ts.getBusId()).ifPresent(b -> {
+                    candidateBuses.add(b);
+                    seenBusIds.add(b.getId());
+                });
+            }
+        }
+        List<Bus> buses = candidateBuses;
         System.out.println("Buses immediately after repository query: " + buses.size());
 
         LocalDate today = LocalDate.now();
@@ -207,8 +268,9 @@ public class BusService {
             resp.setDepartureTime(bus.getDepartureTime());
             resp.setArrivalTime(bus.getArrivalTime());
 
-            int totalSeats = bus.getTotalSeats() > 0 ? bus.getTotalSeats() : 36;
-            String formattedDate = parseDate(travelDate).toString();
+            Optional<com.jagan.entity.TripSchedule> schedOpt = tripScheduleRepository.findByBusIdAndJourneyDate(bus.getId(), parsedTravelDate);
+            int totalSeats = schedOpt.map(com.jagan.entity.TripSchedule::getTotalSeats)
+                    .orElse(bus.getTotalSeats() > 0 ? bus.getTotalSeats() : 36);
             List<com.jagan.entity.Booking> activeDbBookings = bookingRepository.findByJourneyDate(formattedDate);
             long bookedSeatsCount = 0;
             if (activeDbBookings != null) {
