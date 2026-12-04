@@ -1,12 +1,14 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
 import axios from "axios";
 import "./JaganTravels.css";
 import busImage from "../../assets/bus_image.png";
 import { API_BASE_URL } from "../../services/api.js";
+import { UserContext } from "../../context/UserContext.jsx";
 
 export default function LandingPage() {
   const navigate = useNavigate();
+  const { setLoggedInUser } = useContext(UserContext);
   const [flipped, setFlipped] = useState(false);
   const [loginRole, setLoginRole] = useState("passenger");
   const [loginData, setLoginData] = useState({ mobile: "", password: "" });
@@ -65,6 +67,9 @@ export default function LandingPage() {
         showAlert(`Welcome back, ${response.data.name || response.data.fullName || "User"}! Login successful.`, () => {
           setLoginData({ mobile: "", password: "" });
           localStorage.setItem("jt_current_user", JSON.stringify(response.data));
+          if (setLoggedInUser) {
+            setLoggedInUser(response.data);
+          }
           navigate("/dashboard");
         });
       } else {
