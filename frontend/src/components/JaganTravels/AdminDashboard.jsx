@@ -233,7 +233,7 @@ export default function AdminDashboard({ showAlert }) {
       navigate("/", { replace: true });
       return;
     }
-    if (loggedInUser.role !== "admin") {
+    if (!loggedInUser.role || loggedInUser.role.toLowerCase() !== "admin") {
       navigate("/dashboard", { replace: true });
       return;
     }

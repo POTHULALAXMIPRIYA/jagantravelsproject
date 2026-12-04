@@ -14,6 +14,9 @@ public class DatabaseInitializer implements CommandLineRunner {
     @Autowired
     private FleetService fleetService;
 
+    @Autowired
+    private com.jagan.repository.UserRepository userRepository;
+
     @Override
     public void run(String... args) throws Exception {
         System.out.println("=== Running PostgreSQL Table Creation / Verification (Step 1) ===");
@@ -369,6 +372,32 @@ public class DatabaseInitializer implements CommandLineRunner {
             fleetService.seedPocFleetData();
         } catch (Exception e) {
             System.err.println("Note: POC fleet seeding skipped/partial: " + e.getMessage());
+        }
+
+        // Seed default admin & demo passenger account if missing
+        try {
+            if (userRepository.findByEmail("admin@jagantravels.com").isEmpty()) {
+                com.jagan.entity.User admin = new com.jagan.entity.User();
+                admin.setFullName("Admin");
+                admin.setEmail("admin@jagantravels.com");
+                admin.setMobile("9999999999");
+                admin.setPassword("admin123");
+                admin.setRole("ADMIN");
+                userRepository.save(admin);
+                System.out.println("✓ Default ADMIN user seeded (admin@jagantravels.com / admin123)");
+            }
+            if (userRepository.findByEmail("user@jagantravels.com").isEmpty()) {
+                com.jagan.entity.User passenger = new com.jagan.entity.User();
+                passenger.setFullName("Demo Passenger");
+                passenger.setEmail("user@jagantravels.com");
+                passenger.setMobile("9876543210");
+                passenger.setPassword("user123");
+                passenger.setRole("PASSENGER");
+                userRepository.save(passenger);
+                System.out.println("✓ Default PASSENGER user seeded (user@jagantravels.com / 9876543210 / user123)");
+            }
+        } catch (Exception e) {
+            System.err.println("Note: default user seeding skipped: " + e.getMessage());
         }
     }
 

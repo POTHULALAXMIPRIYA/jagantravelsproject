@@ -10493,7 +10493,7 @@ const userMemories = memories.filter(
               setShowBookingsDropdown(false);
               setShowProfileDropdown(false);
               setShowAboutPage(false);
-              if (loggedInUser?.role === "admin") {
+              if ((loggedInUser?.role || "").toLowerCase() === "admin") {
                 setShowAdminPage(true);
               } else {
                 setShowAdminPage(false);
