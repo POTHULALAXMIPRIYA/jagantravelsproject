@@ -359,6 +359,35 @@ export default function AdminDashboard({ showAlert }) {
   const [simLoading, setSimLoading] = useState(false);
 
   const [selectedPredictionDate, setSelectedPredictionDate] = useState("2026-07-15");
+  const [mlRouteFilter, setMlRouteFilter] = useState("R1");
+  const [mlHorizonDays, setMlHorizonDays] = useState(14);
+  const [mlStartDate, setMlStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().split("T")[0];
+  });
+  const [mlForecastData, setMlForecastData] = useState(null);
+  const [mlForecastLoading, setMlForecastLoading] = useState(false);
+
+  const fetchMlForecast = async (routeId, days, startDate) => {
+    setMlForecastLoading(true);
+    try {
+      const res = await axios.get("/api/admin/ml/forecast", {
+        params: { routeId, days, startDate }
+      });
+      setMlForecastData(res.data || null);
+    } catch (err) {
+      console.error("Error fetching ML demand forecast:", err);
+    } finally {
+      setMlForecastLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (adminTab === "predictive-analytics") {
+      fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
+    }
+  }, [adminTab, mlRouteFilter, mlHorizonDays, mlStartDate]);
   const [filterRange, setFilterRange] = useState("last7days");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
@@ -4415,6 +4444,239 @@ export default function AdminDashboard({ showAlert }) {
                 </button>
               </div>
             </div>
+
+            {/* Feature 1: 7-30 Day Passenger Demand Forecast vs Last Year + Festival Markers */}
+            {(() => {
+              const mlList = Array.isArray(mlForecastData?.forecasts) ? mlForecastData.forecasts : [];
+              const bench = mlForecastData?.benchmark || {};
+              const isLivePython = mlForecastData?.source === "PYTHON_ML";
+              const accPct = bench.poc6RouteWapePct ? Math.round(100 - bench.poc6RouteWapePct) : 87;
+              const ruleAccPct = bench.ruleHeuristicWapePct ? Math.round(100 - bench.ruleHeuristicWapePct) : 81;
+              const totalPred = mlList.reduce((s, r) => s + (r.predictedPassengers || 0), 0);
+              const totalLy = mlList.reduce((s, r) => s + (r.lastYearPassengers || 0), 0);
+              const totalYoyPct = totalLy > 0 ? Math.round(((totalPred - totalLy) / totalLy) * 1000) / 10 : 0;
+              const festDaysCount = mlList.filter(r => Boolean(r.festivalName)).length;
+              const overCapCount = mlList.filter(r => (r.busGap || 0) > 0).length;
+              const peakRow = mlList.reduce((best, r) => (!best || (r.predictedPassengers || 0) > (best.predictedPassengers || 0) ? r : best), null);
+              const chartRows = mlList.slice(0, mlRouteFilter === "ALL" ? 18 : mlHorizonDays);
+              const maxBarVal = Math.max(100, ...chartRows.map(r => Math.max(r.predictedPassengers || 0, r.lastYearPassengers || 0, r.capacitySeats || 0)));
+
+              return (
+                <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "22px", marginBottom: "24px", boxShadow: "0 4px 14px rgba(15,23,42,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                        <h4 style={{ margin: 0, fontSize: "1.12rem", fontWeight: "900", color: "#0f172a" }}>
+                          Passenger Demand Forecast (Next {mlHorizonDays} Days)
+                        </h4>
+                        <span style={{
+                          padding: "3px 10px", borderRadius: "999px", fontSize: "0.72rem", fontWeight: "800",
+                          background: isLivePython ? "#ecfdf5" : "#fffbeb",
+                          color: isLivePython ? "#065f46" : "#92400e",
+                          border: `1px solid ${isLivePython ? "#6ee7b7" : "#fde68a"}`
+                        }}>
+                          {isLivePython ? `Smart AI Forecast Active (~${accPct}% Accurate)` : "Basic Estimate Mode (AI Service Offline)"}
+                        </span>
+                      </div>
+                      <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                        {isLivePython
+                          ? `Shows expected passengers per route and date vs. last year (tested ~${accPct}% accurate, usually within ±${Math.round(bench.poc6RouteMaeSeats || 25)} seats — more accurate than our old formula at ~${ruleAccPct}%).`
+                          : "Start the Python AI service on port 8001 to see live historical-trained forecasts."}
+                      </p>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <select
+                        value={mlRouteFilter}
+                        onChange={(e) => setMlRouteFilter(e.target.value)}
+                        style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "700", color: "#1e293b" }}
+                      >
+                        <option value="R1">Bengaluru ➔ Chennai</option>
+                        <option value="R2">Chennai ➔ Bengaluru</option>
+                        <option value="R3">Bengaluru ➔ Vijayawada</option>
+                        <option value="R4">Vijayawada ➔ Bengaluru</option>
+                        <option value="R5">Chennai ➔ Madurai</option>
+                        <option value="R6">Madurai ➔ Chennai</option>
+                        <option value="ALL">All 6 Key Routes</option>
+                      </select>
+
+                      {[7, 14, 30].map(d => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setMlHorizonDays(d)}
+                          style={{
+                            padding: "7px 12px", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer",
+                            border: mlHorizonDays === d ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                            background: mlHorizonDays === d ? "#2563eb" : "#f8fafc",
+                            color: mlHorizonDays === d ? "#ffffff" : "#334155"
+                          }}
+                        >
+                          Next {d} Days
+                        </button>
+                      ))}
+
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: "700", color: "#475569" }}>
+                        From:
+                        <input
+                          type="date"
+                          value={mlStartDate}
+                          onChange={(e) => setMlStartDate(e.target.value)}
+                          style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {mlForecastLoading ? (
+                    <div style={{ padding: "24px", textAlign: "center", color: "#64748b", fontWeight: "700" }}>
+                      Calculating expected passenger demand...
+                    </div>
+                  ) : mlList.length === 0 ? (
+                    <div style={{ padding: "20px", textAlign: "center", color: "#64748b", background: "#f8fafc", borderRadius: "10px" }}>
+                      No forecast data available yet. Check that the backend server is running.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "12px", marginBottom: "18px" }}>
+                        <div style={{ background: "#eff6ff", padding: "12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Expected Passengers</div>
+                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e3a8a" }}>{totalPred.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.74rem", color: "#1d4ed8" }}>Total across {mlList.length} upcoming trips/days</div>
+                        </div>
+                        <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Last Year (Same Weekday)</div>
+                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e293b" }}>{totalLy.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.74rem", fontWeight: "700", color: totalYoyPct >= 0 ? "#059669" : "#dc2626" }}>
+                            {totalYoyPct >= 0 ? `+${totalYoyPct}% more than last year` : `${Math.abs(totalYoyPct)}% less than last year`}
+                          </div>
+                        </div>
+                        <div style={{ background: "#faf5ff", padding: "12px", borderRadius: "10px", border: "1px solid #e9d5ff" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>Busiest Day Ahead</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: "#581c87" }}>
+                            {peakRow ? `${peakRow.predictedPassengers} Passengers` : "-"}
+                          </div>
+                          <div style={{ fontSize: "0.74rem", color: "#7e22ce" }}>
+                            {peakRow ? `${peakRow.dayOfWeek}, ${peakRow.date} (${peakRow.routeLabel})` : ""}
+                          </div>
+                        </div>
+                        <div style={{ background: overCapCount > 0 ? "#fef2f2" : "#ecfdf5", padding: "12px", borderRadius: "10px", border: `1px solid ${overCapCount > 0 ? "#fecaca" : "#a7f3d0"}` }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: overCapCount > 0 ? "#991b1b" : "#065f46", textTransform: "uppercase" }}>Bus Shortage & Festivals</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: overCapCount > 0 ? "#7f1d1d" : "#064e3b" }}>
+                            {overCapCount > 0 ? `${overCapCount} Days Short on Seats` : "Enough Buses Planned"}
+                          </div>
+                          <div style={{ fontSize: "0.74rem", color: overCapCount > 0 ? "#b91c1c" : "#047857" }}>{festDaysCount} festival travel days marked</div>
+                        </div>
+                      </div>
+
+                      {mlRouteFilter !== "ALL" && (
+                        <div style={{ background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "14px", marginBottom: "18px" }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "10px", flexWrap: "wrap", gap: "8px", fontSize: "0.76rem", fontWeight: "700" }}>
+                            <span style={{ color: "#1e293b" }}>Day-by-Day Expected Passengers vs. Last Year ({chartRows[0]?.routeLabel})</span>
+                            <div style={{ display: "flex", gap: "14px", alignItems: "center", flexWrap: "wrap" }}>
+                              <span style={{ color: "#2563eb" }}>■ Normal Forecast</span>
+                              <span style={{ color: "#dc2626" }}>■ Needs Extra Bus (Over Capacity)</span>
+                              <span style={{ color: "#7c3aed" }}>★ Festival Rush</span>
+                              <span style={{ color: "#94a3b8" }}>■ Last Year (Same Weekday)</span>
+                            </div>
+                          </div>
+                          <div style={{ display: "flex", alignItems: "flex-end", gap: "6px", height: "160px", overflowX: "auto", paddingTop: "22px", paddingBottom: "4px" }}>
+                            {chartRows.map((row) => {
+                              const predH = Math.max(8, Math.round(((row.predictedPassengers || 0) / maxBarVal) * 120));
+                              const lyH = Math.max(6, Math.round(((row.lastYearPassengers || 0) / maxBarVal) * 120));
+                              const overCap = (row.busGap || 0) > 0;
+                              return (
+                                <div key={`${row.routeId}-${row.date}`} title={`${row.dayOfWeek}, ${row.date}: Expected ${row.predictedPassengers} passengers vs. Last Year ${row.lastYearPassengers}${row.festivalName ? ` | Festival: ${row.festivalName}` : ""}`} style={{ flex: "1 0 32px", display: "flex", flexDirection: "column", alignItems: "center", gap: "3px" }}>
+                                  <div style={{ fontSize: "0.62rem", fontWeight: "800", color: row.festivalName ? "#7c3aed" : (overCap ? "#dc2626" : "#334155"), whiteSpace: "nowrap" }}>
+                                    {row.festivalName ? "★ " : ""}{row.predictedPassengers}
+                                  </div>
+                                  <div style={{ display: "flex", alignItems: "flex-end", gap: "2px", height: "122px" }}>
+                                    <div style={{ width: "12px", height: `${predH}px`, background: overCap ? "#dc2626" : (row.festivalName ? "#7c3aed" : "#2563eb"), borderRadius: "4px 4px 0 0" }} />
+                                    <div style={{ width: "10px", height: `${lyH}px`, background: "#cbd5e1", borderRadius: "4px 4px 0 0" }} />
+                                  </div>
+                                  <div style={{ fontSize: "0.62rem", fontWeight: "700", color: row.isWeekend ? "#0f172a" : "#64748b" }}>
+                                    {row.date.slice(5)}
+                                  </div>
+                                  <div style={{ fontSize: "0.58rem", color: "#94a3b8" }}>{row.dayOfWeek}</div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      <div style={{ overflowX: "auto", maxHeight: "360px", overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", textAlign: "left" }}>
+                          <thead style={{ position: "sticky", top: 0, background: "#f1f5f9", zIndex: 1 }}>
+                            <tr style={{ borderBottom: "1.5px solid #cbd5e1" }}>
+                              <th style={{ padding: "10px" }}>Travel Date</th>
+                              <th style={{ padding: "10px" }}>Route</th>
+                              <th style={{ padding: "10px" }}>Upcoming Festival / Event</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>Expected Passengers</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>Last Year Passengers</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>vs. Last Year</th>
+                              <th style={{ padding: "10px", textAlign: "center" }}>Buses Needed vs. Planned</th>
+                              <th style={{ padding: "10px" }}>Main Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {mlList.slice(0, 60).map((r) => {
+                              const over = (r.busGap || 0) > 0;
+                              let festLabel = "";
+                              if (r.festivalName) {
+                                if (r.daysFromFestival === 0) {
+                                  festLabel = `${r.festivalName} Day`;
+                                } else if (r.daysFromFestival < 0) {
+                                  const dAbs = Math.abs(r.daysFromFestival);
+                                  festLabel = `${r.festivalName} (${dAbs} ${dAbs === 1 ? "day" : "days"} before)`;
+                                } else {
+                                  festLabel = `${r.festivalName} (${r.daysFromFestival} ${r.daysFromFestival === 1 ? "day" : "days"} after)`;
+                                }
+                              }
+                              return (
+                                <tr key={`${r.routeId}-${r.date}`} style={{ borderBottom: "1px solid #f1f5f9", background: r.festivalName ? "#faf5ff" : "#ffffff" }}>
+                                  <td style={{ padding: "9px 10px", fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap" }}>
+                                    {r.date} <span style={{ color: r.isWeekend ? "#2563eb" : "#64748b", fontSize: "0.74rem" }}>({r.dayOfWeek}{r.isWeekend ? " · Weekend" : ""})</span>
+                                  </td>
+                                  <td style={{ padding: "9px 10px", fontWeight: "600", color: "#334155", whiteSpace: "nowrap" }}>{r.routeLabel}</td>
+                                  <td style={{ padding: "9px 10px" }}>
+                                    {r.festivalName ? (
+                                      <span style={{ background: "#ede9fe", color: "#6d28d9", padding: "2px 8px", borderRadius: "999px", fontSize: "0.7rem", fontWeight: "800", whiteSpace: "nowrap" }}>
+                                        {festLabel}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>Normal Day</span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: "900", color: over ? "#dc2626" : "#1e3a8a" }}>
+                                    {r.predictedPassengers}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", color: "#475569", fontWeight: "600" }}>
+                                    {r.lastYearPassengers}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: "800", color: (r.vsLastYearPct || 0) >= 0 ? "#059669" : "#dc2626" }}>
+                                    {(r.vsLastYearPct || 0) >= 0 ? `+${r.vsLastYearPct}% higher` : `${Math.abs(r.vsLastYearPct)}% lower`}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "center", fontWeight: "700", color: over ? "#dc2626" : "#334155", whiteSpace: "nowrap" }}>
+                                    <div>{r.busesNeeded} needed / {r.scheduledBuses} planned</div>
+                                    <div style={{ fontSize: "0.68rem", color: over ? "#dc2626" : "#059669", fontWeight: "800" }}>
+                                      {over ? `+${r.busGap} Extra Bus Needed` : `${r.capacitySeats} seats capacity (OK)`}
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: "9px 10px", color: "#475569", fontSize: "0.75rem" }}>
+                                    {r.reasonSummary}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
 
             {/* AI operations summary */}
             <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", borderRadius: "16px", padding: "24px", marginBottom: "24px" }}>
