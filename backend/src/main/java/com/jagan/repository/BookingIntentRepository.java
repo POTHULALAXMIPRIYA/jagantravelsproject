@@ -35,4 +35,5 @@ public interface BookingIntentRepository extends JpaRepository<BookingIntent, Lo
 
     @org.springframework.data.jpa.repository.Query(value = "SELECT COUNT(*) FROM booking_intent WHERE status = 'ABANDONED' AND CAST(search_timestamp AS DATE) >= TO_DATE(?1, 'YYYY-MM-DD') AND CAST(search_timestamp AS DATE) <= TO_DATE(?2, 'YYYY-MM-DD')", nativeQuery = true)
     long countAbandonedBookingIntentsBetweenDates(String startDate, String endDate);
+
 }

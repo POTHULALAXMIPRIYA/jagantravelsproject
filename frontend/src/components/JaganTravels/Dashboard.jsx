@@ -11,6 +11,7 @@ import jaganBusExterior from "../../assets/jagan_bus_exterior.png";
 import busInteriorSingleBerth from "../../assets/bus_interior_single_berth.png";
 import busInteriorSleeper2 from "../../assets/bus_interior_sleeper_2.png";
 import busInteriorSleeper3 from "../../assets/bus_interior_sleeper_3.png";
+import { generateTicketPdf } from "../../utils/ticketPdfGenerator";
 
 console.log("******** DASHBOARD LOADED FROM THIS FILE ********");
 
@@ -1068,6 +1069,73 @@ export default function Dashboard() {
   const [profileBottomTab, setProfileBottomTab] = useState("analytics"); 
   const [showBookingsDropdown, setShowBookingsDropdown] = useState(false);
   const [myBookings, setMyBookings] = useState([]);
+  const [sortBy, setSortBy] = useState("recommended");
+  const [popularRoutes, setPopularRoutes] = useState([]);
+
+  useEffect(() => {
+    const userId = loggedInUser?.id || loggedInUser?.userId;
+    const buildFallbackRoutes = () => {
+      const counts = new Map();
+      (myBookings || [])
+        .filter((b) => (b.status || "CONFIRMED").toUpperCase() === "CONFIRMED")
+        .forEach((b) => {
+          const from = b.origin || b.from;
+          const to = b.destination || b.to;
+          if (!from || !to) return;
+          const key = `${from}|${to}`;
+          const existing = counts.get(key) || {
+            from,
+            to,
+            price: `₹${b.totalAmount || b.fare || 650}`,
+            duration: b.duration || "7h 00m",
+            buses: "Daily Service",
+            count: 0,
+          };
+          existing.count += 1;
+          counts.set(key, existing);
+        });
+      const sorted = Array.from(counts.values()).sort((a, b) => b.count - a.count);
+      const defaults = [
+        { from: "Chennai", to: "Bangalore", price: "₹650", duration: "6h 15m", buses: "12 Buses Daily" },
+        { from: "Coimbatore", to: "Chennai", price: "₹750", duration: "8h 00m", buses: "8 Buses Daily" },
+        { from: "Madurai", to: "Chennai", price: "₹700", duration: "7h 30m", buses: "10 Buses Daily" },
+        { from: "Bangalore", to: "Hyderabad", price: "₹850", duration: "9h 30m", buses: "14 Buses Daily" },
+      ];
+      const merged = [...sorted];
+      for (const d of defaults) {
+        if (merged.length >= 4) break;
+        if (!merged.some((r) => r.from === d.from && r.to === d.to)) {
+          merged.push(d);
+        }
+      }
+      return merged.slice(0, 4);
+    };
+
+    if (!userId) {
+      setPopularRoutes(buildFallbackRoutes());
+      return;
+    }
+
+    let cancelled = false;
+    axios
+      .get(`${API_BASE_URL}/api/bookings/popular-routes`, { params: { userId } })
+      .then((res) => {
+        if (!cancelled && Array.isArray(res.data) && res.data.length > 0) {
+          setPopularRoutes(res.data);
+        } else if (!cancelled) {
+          setPopularRoutes(buildFallbackRoutes());
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setPopularRoutes(buildFallbackRoutes());
+        }
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [loggedInUser, myBookings]);
   const [showBookingsPage, setShowBookingsPage] = useState(false);
   const [showAllBookingsPage, setShowAllBookingsPage] = useState(false);
   const [bookingsFilter, setBookingsFilter] = useState("all");
@@ -5526,26 +5594,26 @@ Thank you for choosing Jagan Travels.`;
           </button>
 
           {cancelledResult ? (
-            <div style={{ display: "flex", flexDirection: "column", gap: "24px", textAlign: "left" }}>
-              <div style={{ textAlign: "center", marginBottom: "8px" }}>
+            <div style={{ display: "flex", flexDirection: "column", gap: "16px", textAlign: "left" }}>
+              <div style={{ textAlign: "center", marginBottom: "2px" }}>
                 <div style={{
                   background: "#fee2e2",
                   color: "#ef4444",
-                  width: "56px",
-                  height: "56px",
+                  width: "48px",
+                  height: "48px",
                   borderRadius: "50%",
                   display: "flex",
                   alignItems: "center",
                   justifyContent: "center",
-                  margin: "0 auto 16px auto",
-                  fontSize: "1.8rem"
+                  margin: "0 auto 10px auto",
+                  fontSize: "1.5rem"
                 }}>
                   ✓
                 </div>
-                <h3 style={{ margin: 0, fontFamily: "'Montserrat', sans-serif", fontWeight: 800, fontSize: "1.4rem", color: "#1e293b" }}>Ticket Cancelled</h3>
+                <h3 style={{ margin: 0, fontFamily: "'Montserrat', sans-serif", fontWeight: 800, fontSize: "1.3rem", color: "#1e293b" }}>Ticket Cancelled</h3>
               </div>
 
-              <div style={{ background: "#f8fafc", border: "1.5px solid #e2e8f0", borderRadius: "16px", padding: "20px", display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div style={{ background: "#f8fafc", border: "1.5px solid #e2e8f0", borderRadius: "14px", padding: "14px 16px", display: "flex", flexDirection: "column", gap: "10px" }}>
                 <div style={{ display: "flex", justifyContent: "space-between" }}>
                   <span style={{ color: "#64748b", fontWeight: "600", fontSize: "0.85rem" }}>Status:</span>
                   <span style={{ color: "#ef4444", fontWeight: "800", fontSize: "0.85rem", textTransform: "uppercase" }}>Cancelled</span>
@@ -5564,12 +5632,12 @@ Thank you for choosing Jagan Travels.`;
                 </div>
               </div>
 
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+              <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
                 <button
                   type="button"
-                  onClick={downloadReceipt}
+                  onClick={() => generateTicketPdf({ ...(cancellingBooking || {}), ...(cancelledResult || {}), status: "CANCELLED" }, loggedInUser)}
                   style={{
-                    padding: "14px",
+                    padding: "11px",
                     background: "#cf2e2e",
                     color: "#ffffff",
                     border: "none",
@@ -5585,12 +5653,29 @@ Thank you for choosing Jagan Travels.`;
                 </button>
                 <button
                   type="button"
+                  onClick={() => generateTicketPdf({ ...(cancellingBooking || {}), ...(cancelledResult || {}), status: "CANCELLED" }, loggedInUser, "view")}
+                  style={{
+                    padding: "11px",
+                    background: "#eef2ff",
+                    color: "#4f5db3",
+                    border: "1.5px solid #c7d2fe",
+                    borderRadius: "12px",
+                    fontWeight: "700",
+                    fontSize: "0.9rem",
+                    cursor: "pointer",
+                    transition: "all 0.2s"
+                  }}
+                >
+                  View Receipt
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setCancellingBooking(null);
                     setCancelledResult(null);
                   }}
                   style={{
-                    padding: "14px",
+                    padding: "11px",
                     background: "#ffffff",
                     color: "#475569",
                     border: "1.5px solid #cbd5e1",
@@ -7106,6 +7191,28 @@ Thank you for choosing Jagan Travels.`;
                   >
                     Route
                   </button>
+                  <button
+                    type="button"
+                    style={{
+                      padding: "8px 16px",
+                      background: "#eef2ff",
+                      color: "#4f5db3",
+                      border: "1.5px solid #c7d2fe",
+                      borderRadius: "8px",
+                      fontSize: "0.85rem",
+                      fontWeight: "700",
+                      cursor: "pointer",
+                      transition: "all 0.2s"
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      generateTicketPdf(b, loggedInUser);
+                    }}
+                    onMouseOver={(e) => { e.currentTarget.style.background = "#4f5db3"; e.currentTarget.style.color = "#ffffff"; e.currentTarget.style.borderColor = "#4f5db3"; }}
+                    onMouseOut={(e) => { e.currentTarget.style.background = "#eef2ff"; e.currentTarget.style.color = "#4f5db3"; e.currentTarget.style.borderColor = "#c7d2fe"; }}
+                  >
+                    Download PDF
+                  </button>
                 </div>
                 <button 
                   type="button" 
@@ -7141,27 +7248,27 @@ Thank you for choosing Jagan Travels.`;
           {/* Banner with Metrics */}
           <div style={{
             background: "#cf2e2e",
-            padding: "32px",
+            padding: "24px 28px",
             borderRadius: "16px",
             color: "#ffffff",
             marginBottom: "24px",
             boxShadow: "0 10px 30px rgba(207, 46, 46, 0.15)"
           }}>
-            <span style={{ fontSize: "0.75rem", fontWeight: "800", letterSpacing: "1.5px", textTransform: "uppercase", opacity: "0.8" }}>
+            <span style={{ fontSize: "0.75rem", fontWeight: "600", letterSpacing: "1.5px", textTransform: "uppercase", opacity: "0.85" }}>
               MY BOOKINGS
             </span>
-            <h2 style={{ fontSize: "2rem", fontWeight: "800", margin: "6px 0 24px 0", fontFamily: "'Montserrat', sans-serif", color: "#ffffff" }}>
+            <h2 style={{ fontSize: "1.85rem", fontWeight: "700", margin: "6px 0 20px 0", fontFamily: "'Montserrat', sans-serif", color: "#ffffff" }}>
               {loggedInUser?.fullName || "Passenger"}'s trips
             </h2>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "16px" }}>
-              <div style={{ background: "rgba(255, 255, 255, 0.12)", border: "1px solid rgba(255, 255, 255, 0.15)", backdropFilter: "blur(10px)", padding: "16px 20px", borderRadius: "12px", textAlign: "left" }}>
-                <span style={{ fontSize: "2rem", fontWeight: "800", display: "block", fontFamily: "'Montserrat', sans-serif" }}>{totalCount}</span>
-                <span style={{ fontSize: "0.8rem", opacity: "0.75", fontWeight: "600" }}>Total bookings</span>
+            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr 1fr", gap: "14px" }}>
+              <div style={{ background: "rgba(255, 255, 255, 0.12)", border: "1px solid rgba(255, 255, 255, 0.15)", backdropFilter: "blur(10px)", padding: "14px 18px", borderRadius: "12px", textAlign: "left" }}>
+                <span style={{ fontSize: "1.85rem", fontWeight: "700", display: "block", fontFamily: "'Montserrat', sans-serif" }}>{totalCount}</span>
+                <span style={{ fontSize: "0.8rem", opacity: "0.8", fontWeight: "600" }}>Total bookings</span>
               </div>
-              <div style={{ background: "rgba(255, 255, 255, 0.12)", border: "1px solid rgba(255, 255, 255, 0.15)", backdropFilter: "blur(10px)", padding: "16px 20px", borderRadius: "12px", textAlign: "left" }}>
-                <span style={{ fontSize: "2rem", fontWeight: "800", display: "block", fontFamily: "'Montserrat', sans-serif" }}>{todayTripsCount}</span>
-                <span style={{ fontSize: "0.8rem", opacity: "0.75", fontWeight: "600" }}>Today's trips</span>
+              <div style={{ background: "rgba(255, 255, 255, 0.12)", border: "1px solid rgba(255, 255, 255, 0.15)", backdropFilter: "blur(10px)", padding: "14px 18px", borderRadius: "12px", textAlign: "left" }}>
+                <span style={{ fontSize: "1.85rem", fontWeight: "700", display: "block", fontFamily: "'Montserrat', sans-serif" }}>{todayTripsCount}</span>
+                <span style={{ fontSize: "0.8rem", opacity: "0.8", fontWeight: "600" }}>Today's trips</span>
               </div>
               <div style={{ background: "rgba(255, 255, 255, 0.12)", border: "1px solid rgba(255, 255, 255, 0.15)", backdropFilter: "blur(10px)", padding: "16px 20px", borderRadius: "12px", textAlign: "left" }}>
                 <span style={{ fontSize: "1.6rem", fontWeight: "800", display: "block", height: "38px", lineHeight: "38px", fontFamily: "'Montserrat', sans-serif" }}>{primaryRoute}</span>
@@ -7266,7 +7373,9 @@ Thank you for choosing Jagan Travels.`;
                   }}>
                     TODAY · {formatToGroupDate(todayDateStr)}
                   </h3>
-                  {todayGroup.map(renderTripCard)}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(460px, 1fr))", gap: "16px" }}>
+                    {todayGroup.map(renderTripCard)}
+                  </div>
                 </div>
               )}
 
@@ -7274,7 +7383,7 @@ Thank you for choosing Jagan Travels.`;
                 <div style={{ marginBottom: "24px" }}>
                   <h3 style={{
                     fontSize: "0.85rem",
-                    fontWeight: "800",
+                    fontWeight: "700",
                     color: "#94a3b8",
                     letterSpacing: "1px",
                     textTransform: "uppercase",
@@ -7283,7 +7392,9 @@ Thank you for choosing Jagan Travels.`;
                   }}>
                     UPCOMING TRIPS
                   </h3>
-                  {upcomingGroup.map(renderTripCard)}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(460px, 1fr))", gap: "16px" }}>
+                    {upcomingGroup.map(renderTripCard)}
+                  </div>
                 </div>
               )}
 
@@ -7291,7 +7402,7 @@ Thank you for choosing Jagan Travels.`;
                 <div style={{ marginBottom: "24px" }}>
                   <h3 style={{
                     fontSize: "0.85rem",
-                    fontWeight: "800",
+                    fontWeight: "700",
                     color: "#94a3b8",
                     letterSpacing: "1px",
                     textTransform: "uppercase",
@@ -7300,7 +7411,9 @@ Thank you for choosing Jagan Travels.`;
                   }}>
                     PAST TRIPS
                   </h3>
-                  {pastGroup.map(renderTripCard)}
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(460px, 1fr))", gap: "16px" }}>
+                    {pastGroup.map(renderTripCard)}
+                  </div>
                 </div>
               )}
             </div>
@@ -7699,8 +7812,8 @@ const userMemories = memories.filter(
             onClick={() => setProfileSidebarTab("profile")}
             title="My Profile"
             style={{
-              width: "52px",
-              height: "52px",
+              width: "72px",
+              padding: "10px 6px",
               border: "none",
               borderRadius: "14px",
               cursor: "pointer",
@@ -7708,14 +7821,17 @@ const userMemories = memories.filter(
               color: profileSidebarTab === "profile" ? "#cf2e2e" : "#475569",
               transition: "0.2s",
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
-              justifyContent: "center"
+              justifyContent: "center",
+              gap: "4px"
             }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
               <circle cx="12" cy="7" r="4"/>
             </svg>
+            <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>Profile</span>
           </button>
 
           <button 
@@ -7723,8 +7839,8 @@ const userMemories = memories.filter(
             onClick={() => setProfileSidebarTab("trips")}
             title="My Trips"
             style={{
-              width: "52px",
-              height: "52px",
+              width: "72px",
+              padding: "10px 6px",
               border: "none",
               borderRadius: "14px",
               cursor: "pointer",
@@ -7732,13 +7848,16 @@ const userMemories = memories.filter(
               color: profileSidebarTab === "trips" ? "#cf2e2e" : "#475569",
               transition: "0.2s",
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
-              justifyContent: "center"
+              justifyContent: "center",
+              gap: "4px"
             }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/>
             </svg>
+            <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>My Trips</span>
           </button>
 
           <button 
@@ -7746,8 +7865,8 @@ const userMemories = memories.filter(
             onClick={() => setProfileSidebarTab("rewards")}
             title="My Rewards"
             style={{
-              width: "52px",
-              height: "52px",
+              width: "72px",
+              padding: "10px 6px",
               border: "none",
               borderRadius: "14px",
               cursor: "pointer",
@@ -7755,14 +7874,17 @@ const userMemories = memories.filter(
               color: profileSidebarTab === "rewards" ? "#cf2e2e" : "#475569",
               transition: "0.2s",
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
-              justifyContent: "center"
+              justifyContent: "center",
+              gap: "4px"
             }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <circle cx="12" cy="8" r="7" />
               <polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88" />
             </svg>
+            <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>Rewards</span>
           </button>
           
           {myBookings.some(b => b.paymentMode === "card") && (
@@ -7771,8 +7893,8 @@ const userMemories = memories.filter(
               onClick={() => setProfileSidebarTab("cards")}
               title="Wallets / Cards"
               style={{
-                width: "52px",
-                height: "52px",
+                width: "72px",
+                padding: "10px 6px",
                 border: "none",
                 borderRadius: "14px",
                 cursor: "pointer",
@@ -7780,14 +7902,17 @@ const userMemories = memories.filter(
                 color: profileSidebarTab === "cards" ? "#cf2e2e" : "#475569",
                 transition: "0.2s",
                 display: "flex",
+                flexDirection: "column",
                 alignItems: "center",
-                justifyContent: "center"
+                justifyContent: "center",
+                gap: "4px"
               }}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="2" y="5" width="20" height="14" rx="2"/>
                 <line x1="2" y1="10" x2="22" y2="10"/>
               </svg>
+              <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>Cards</span>
             </button>
           )}
           
@@ -7797,8 +7922,8 @@ const userMemories = memories.filter(
               onClick={() => setProfileSidebarTab("wallet")}
               title="Wallet"
               style={{
-                width: "52px",
-                height: "52px",
+                width: "72px",
+                padding: "10px 6px",
                 border: "none",
                 borderRadius: "14px",
                 cursor: "pointer",
@@ -7806,15 +7931,18 @@ const userMemories = memories.filter(
                 color: profileSidebarTab === "wallet" ? "#cf2e2e" : "#475569",
                 transition: "0.2s",
                 display: "flex",
+                flexDirection: "column",
                 alignItems: "center",
-                justifyContent: "center"
+                justifyContent: "center",
+                gap: "4px"
               }}
             >
-              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M20 12V8H6a2 2 0 0 1-2-2c0-1.1.9-2 2-2h12v4"/>
                 <path d="M4 6v12a2 2 0 0 0 2 2h14v-4"/>
                 <path d="M18 12a2 2 0 0 0-2 2v2a2 2 0 0 0 2 2h4v-6"/>
               </svg>
+              <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>Wallet</span>
             </button>
           )}
 
@@ -7823,8 +7951,8 @@ const userMemories = memories.filter(
             onClick={() => setProfileSidebarTab("memories")}
             title="My Travel Memories"
             style={{
-              width: "52px",
-              height: "52px",
+              width: "72px",
+              padding: "10px 6px",
               border: "none",
               borderRadius: "14px",
               cursor: "pointer",
@@ -7832,14 +7960,17 @@ const userMemories = memories.filter(
               color: profileSidebarTab === "memories" ? "#cf2e2e" : "#475569",
               transition: "0.2s",
               display: "flex",
+              flexDirection: "column",
               alignItems: "center",
-              justifyContent: "center"
+              justifyContent: "center",
+              gap: "4px"
             }}
           >
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
               <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
               <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
             </svg>
+            <span style={{ fontSize: "0.7rem", fontWeight: "700" }}>Memories</span>
           </button>
         </div>
 
@@ -8988,12 +9119,6 @@ const userMemories = memories.filter(
   };
 
   const renderHomePageExtra = () => {
-    const popularRoutes = [
-      { from: "Chennai", to: "Bangalore", price: "₹650", duration: "6h 15m", buses: "12 Buses Daily" },
-      { from: "Coimbatore", to: "Chennai", price: "₹750", duration: "8h 00m", buses: "8 Buses Daily" },
-      { from: "Madurai", to: "Chennai", price: "₹700", duration: "7h 30m", buses: "10 Buses Daily" },
-      { from: "Bangalore", to: "Hyderabad", price: "₹850", duration: "9h 30m", buses: "14 Buses Daily" }
-    ];
     const faqCategories = ["General", "Ticket-related", "Payment", "Cancellation & Refund"];
     const faqData = {
       "General": [
@@ -11713,27 +11838,56 @@ const userMemories = memories.filter(
               </div>
             </div>
             <div className="jt-results-main">
-              <div className="jt-section-title" style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
-                Available Buses
-                <span className="jt-route-badge">
-                  {activeSearch.from} → {activeSearch.to} {activeSearch.date ? `· ${formatDateToDisplay(activeSearch.date)}` : ""}
-                </span>
-                {(() => {
-                  const firstBus = availableBuses[0];
-                  if (!firstBus) return null;
-                  if (firstBus.dynamicIncreasePct === undefined) {
-                    return (
-                      <span className="jt-route-badge" style={{ background: "#f1f5f9", color: "#64748b", border: "1.5px solid #cbd5e1", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", padding: "4px 8px", borderRadius: "6px" }}>
-                        \u26a0\ufe0f Pricing Engine Offline (Fallback)
+              <div className="jt-section-title" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: "10px" }}>
+                <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "10px" }}>
+                  Available Buses
+                  <span className="jt-route-badge">
+                    {activeSearch.from} → {activeSearch.to} {activeSearch.date ? `· ${formatDateToDisplay(activeSearch.date)}` : ""}
+                  </span>
+                  {(() => {
+                    const firstBus = availableBuses[0];
+                    if (!firstBus) return null;
+                    if (firstBus.dynamicIncreasePct === undefined) {
+                      return (
+                        <span className="jt-route-badge" style={{ background: "#f1f5f9", color: "#64748b", border: "1.5px solid #cbd5e1", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", padding: "4px 8px", borderRadius: "6px" }}>
+                          \u26a0\ufe0f Pricing Engine Offline (Fallback)
+                        </span>
+                      );
+                    }
+                    return firstBus.dynamicIncreasePct > 0 ? (
+                      <span className="jt-route-badge" style={{ background: "#fef2f2", color: "#ef4444", border: "1.5px solid #fca5a5", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", padding: "4px 8px", borderRadius: "6px", fontWeight: "700" }}>
+                        \ud83d\udcc8 Dynamic Surge (+{firstBus.dynamicIncreasePct}%)
                       </span>
-                    );
-                  }
-                  return firstBus.dynamicIncreasePct > 0 ? (
-                    <span className="jt-route-badge" style={{ background: "#fef2f2", color: "#ef4444", border: "1.5px solid #fca5a5", display: "inline-flex", alignItems: "center", gap: "4px", fontSize: "0.75rem", padding: "4px 8px", borderRadius: "6px", fontWeight: "700" }}>
-                      \ud83d\udcc8 Dynamic Surge (+{firstBus.dynamicIncreasePct}%)
-                    </span>
-                  ) : null;
-                })()}
+                    ) : null;
+                  })()}
+                </div>
+                <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                  <label htmlFor="jt-sort-select" style={{ fontSize: "0.85rem", fontWeight: "600", color: "#64748b" }}>
+                    Sort by:
+                  </label>
+                  <select
+                    id="jt-sort-select"
+                    value={sortBy}
+                    onChange={(e) => setSortBy(e.target.value)}
+                    style={{
+                      padding: "6px 12px",
+                      borderRadius: "8px",
+                      border: "1.5px solid #cbd5e1",
+                      background: "#ffffff",
+                      color: "#1e293b",
+                      fontSize: "0.85rem",
+                      fontWeight: "600",
+                      cursor: "pointer"
+                    }}
+                  >
+                    <option value="recommended">Recommended</option>
+                    <option value="price_asc">Price: Low to High</option>
+                    <option value="price_desc">Price: High to Low</option>
+                    <option value="departure_asc">Departure: Earliest First</option>
+                    <option value="seats_desc">Seats: Most Available</option>
+                    <option value="rating_desc">Rating: Highest First</option>
+                  </select>
+                </div>
               </div>
 
               {(() => {
@@ -11743,7 +11897,14 @@ const userMemories = memories.filter(
               })()}
               {availableBuses.length > 0 ? (
                 <div className="jt-bus-list">
-                  {availableBuses.map((bus) => {
+                  {[...availableBuses].sort((a, b) => {
+                    if (sortBy === "price_asc") return (a.price || 0) - (b.price || 0);
+                    if (sortBy === "price_desc") return (b.price || 0) - (a.price || 0);
+                    if (sortBy === "departure_asc") return String(a.departureTime || "").localeCompare(String(b.departureTime || ""));
+                    if (sortBy === "seats_desc") return (b.availableSeats || 0) - (a.availableSeats || 0);
+                    if (sortBy === "rating_desc") return (b.rating || 0) - (a.rating || 0);
+                    return 0;
+                  }).map((bus) => {
                     console.log("Rendering bus:", bus);
                     console.log("Rendering Bus =", bus);
                     console.log("Rendering Price =", bus.price);
