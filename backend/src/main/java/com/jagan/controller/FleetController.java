@@ -4,6 +4,7 @@ import com.jagan.entity.Driver;
 import com.jagan.entity.DriverAssignment;
 import com.jagan.entity.RouteMaster;
 import com.jagan.entity.TripSchedule;
+import com.jagan.service.FleetAlertService;
 import com.jagan.service.FleetService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +20,9 @@ public class FleetController {
 
     @Autowired
     private FleetService fleetService;
+
+    @Autowired
+    private FleetAlertService fleetAlertService;
 
     @GetMapping("/routes")
     public List<RouteMaster> getRoutes() {
@@ -109,5 +113,25 @@ public class FleetController {
             @RequestParam(required = false) String arr) {
         LocalDate parsed = (date != null && !date.isBlank()) ? LocalDate.parse(date) : LocalDate.now();
         return fleetService.getRouteAvailability(source, destination, parsed, dep, arr);
+    }
+
+    @GetMapping("/alerts")
+    public Map<String, Object> getFleetAlerts(
+            @RequestParam(defaultValue = "ALL") String routeId,
+            @RequestParam(defaultValue = "14") int days,
+            @RequestParam(required = false) String startDate) {
+        LocalDate parsed = (startDate != null && !startDate.isBlank()) ? LocalDate.parse(startDate) : null;
+        return fleetAlertService.generateFleetAlerts(routeId, days, parsed);
+    }
+
+    @PostMapping("/alerts/decision")
+    public ResponseEntity<?> submitAlertDecision(@RequestBody Map<String, Object> payload) {
+        try {
+            return ResponseEntity.ok(fleetAlertService.applyDecision(payload));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Could not apply alert decision: " + ex.getMessage()));
+        }
     }
 }
