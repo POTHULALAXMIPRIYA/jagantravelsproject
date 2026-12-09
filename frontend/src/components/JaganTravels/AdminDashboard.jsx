@@ -3,6 +3,11 @@ import { useNavigate } from "react-router-dom";
 import { UserContext } from "../../context/UserContext.jsx";
 import axios from "axios";
 import { API_BASE_URL } from "../../services/api.js";
+import {
+  ForecastComparisonChart,
+  ForecastSecondaryChart,
+  LiveActivityTrendsSection
+} from "./DemandForecastCharts.jsx";
 
 const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
 
@@ -359,6 +364,86 @@ export default function AdminDashboard({ showAlert }) {
   const [simLoading, setSimLoading] = useState(false);
 
   const [selectedPredictionDate, setSelectedPredictionDate] = useState("2026-07-15");
+  const [mlRouteFilter, setMlRouteFilter] = useState("R1");
+  const [mlHorizonDays, setMlHorizonDays] = useState(14);
+  const [mlStartDate, setMlStartDate] = useState(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + 1);
+    return d.toISOString().split("T")[0];
+  });
+  const [mlForecastData, setMlForecastData] = useState(null);
+  const [mlForecastLoading, setMlForecastLoading] = useState(false);
+  const [fleetAlertsData, setFleetAlertsData] = useState(null);
+  const [fleetAlertsLoading, setFleetAlertsLoading] = useState(false);
+  const [alertStatusFilter, setAlertStatusFilter] = useState("PENDING");
+  const [decidingAlertKey, setDecidingAlertKey] = useState(null);
+
+  const fetchMlForecast = async (routeId, days, startDate) => {
+    setMlForecastLoading(true);
+    try {
+      const res = await axios.get("/api/admin/ml/forecast", {
+        params: { routeId, days, startDate }
+      });
+      setMlForecastData(res.data || null);
+    } catch (err) {
+      console.error("Error fetching ML demand forecast:", err);
+    } finally {
+      setMlForecastLoading(false);
+    }
+  };
+
+  const fetchFleetAlerts = async (routeId = "ALL", days = 14) => {
+    setFleetAlertsLoading(true);
+    try {
+      const res = await axios.get("/api/admin/fleet/alerts", {
+        params: { routeId, days }
+      });
+      setFleetAlertsData(res.data || null);
+    } catch (err) {
+      console.error("Error fetching fleet alerts:", err);
+    } finally {
+      setFleetAlertsLoading(false);
+    }
+  };
+
+  const handleAlertDecision = async (alertItem, decision) => {
+    if (!alertItem) return;
+    setDecidingAlertKey(alertItem.alertKey);
+    try {
+      const res = await axios.post("/api/admin/fleet/alerts/decision", {
+        alertKey: alertItem.alertKey,
+        decision,
+        routeId: alertItem.routeId,
+        originCity: alertItem.originCity,
+        destinationCity: alertItem.destinationCity,
+        date: alertItem.date,
+        alertType: alertItem.alertType,
+        suggestedBusDelta: alertItem.suggestedBusDelta,
+        predictedPassengers: alertItem.predictedPassengers,
+        scheduledCapacity: alertItem.scheduledCapacity,
+        reasonText: alertItem.reasonText
+      });
+      showAlert(res.data?.message || `Alert ${decision.toLowerCase()}ed.`);
+      await Promise.all([
+        fetchFleetAlerts(adminTab === "predictive-analytics" ? mlRouteFilter : "ALL", 14),
+        fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate),
+        fetchFleetData(occupancyDate)
+      ]);
+    } catch (err) {
+      showAlert(err.response?.data?.message || "Could not process alert decision.");
+    } finally {
+      setDecidingAlertKey(null);
+    }
+  };
+
+  useEffect(() => {
+    if (adminTab === "predictive-analytics") {
+      fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
+      fetchFleetAlerts(mlRouteFilter, Math.min(30, mlHorizonDays));
+    } else if (adminTab === "dashboard-summary") {
+      fetchFleetAlerts("ALL", 14);
+    }
+  }, [adminTab, mlRouteFilter, mlHorizonDays, mlStartDate]);
   const [filterRange, setFilterRange] = useState("last7days");
   const [filterStartDate, setFilterStartDate] = useState("");
   const [filterEndDate, setFilterEndDate] = useState("");
@@ -1622,34 +1707,94 @@ export default function AdminDashboard({ showAlert }) {
               </div>
             </div>
 
-            {/* AI Fleet Alerts */}
+            {/* AI Fleet Alerts (Feature 2: Extra-Bus & Reduce-Bus with Approve / Reject) */}
             <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cf2e2e" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>Fleet Allocation & Operations Alerts</h4>
-              <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "250px", overflowY: "auto" }}>
-                {dashboardSummary.alerts && dashboardSummary.alerts.length > 0 ? dashboardSummary.alerts.map((a, i) => {
-                  const isHigh = a.priorityLevel === "high";
-                  const isMed = a.priorityLevel === "medium";
-                  const bg = isHigh ? "#fef2f2" : (isMed ? "#fffbeb" : "#f0fdf4");
-                  const border = isHigh ? "#fca5a5" : (isMed ? "#fcd34d" : "#bbf7d0");
-                  const text = isHigh ? "#991b1b" : (isMed ? "#92400e" : "#166534");
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "14px", flexWrap: "wrap" }}>
+                <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cf2e2e" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
+                  Extra-Bus &amp; Reduce-Bus Alerts
+                </h4>
+                <button
+                  type="button"
+                  onClick={() => setAdminTab("predictive-analytics")}
+                  style={{ padding: "5px 10px", background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: "8px", fontSize: "0.74rem", fontWeight: "800", cursor: "pointer" }}
+                >
+                  Open Full Alerts ({fleetAlertsData?.pendingCount || 0} Pending) ➔
+                </button>
+              </div>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px", maxHeight: "270px", overflowY: "auto" }}>
+                {(() => {
+                  const pendingList = (fleetAlertsData?.alerts || []).filter(a => a.status === "PENDING");
+                  if (pendingList.length > 0) {
+                    return pendingList.slice(0, 6).map((a) => {
+                      const isAdd = a.alertType === "ADD_BUS";
+                      const bg = isAdd ? "#fef2f2" : "#fffbeb";
+                      const border = isAdd ? "#fca5a5" : "#fcd34d";
+                      const text = isAdd ? "#991b1b" : "#92400e";
+                      const busy = decidingAlertKey === a.alertKey;
+                      return (
+                        <div key={a.alertKey} style={{ background: bg, border: `1.5px solid ${border}`, padding: "12px 14px", borderRadius: "12px", color: text }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.72rem", fontWeight: "900", textTransform: "uppercase", gap: "8px" }}>
+                            <span>{a.suggestionTitle}</span>
+                            <span>{a.date} ({a.dayOfWeek})</span>
+                          </div>
+                          <div style={{ fontSize: "0.84rem", fontWeight: "800", margin: "4px 0" }}>{a.routeLabel}</div>
+                          <div style={{ fontSize: "0.75rem", opacity: 0.9 }}>{a.reasonText}</div>
+                          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: "8px", gap: "8px", flexWrap: "wrap" }}>
+                            <span style={{ fontSize: "0.7rem", fontWeight: "700", opacity: 0.85 }}>
+                              {isAdd ? `Reserve free: ${a.reserveBusesFreeCount} · Driver: ${a.recommendedDriver}` : "Safe low-load trip reduction"}
+                            </span>
+                            <div style={{ display: "flex", gap: "6px" }}>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAlertDecision(a, "APPROVE")}
+                                style={{ padding: "5px 10px", background: "#059669", color: "#fff", border: "none", borderRadius: "6px", fontSize: "0.72rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                              >
+                                {busy ? "Saving..." : "✓ Approve"}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={() => handleAlertDecision(a, "REJECT")}
+                                style={{ padding: "5px 10px", background: "#fff", color: "#64748b", border: "1px solid #cbd5e1", borderRadius: "6px", fontSize: "0.72rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                              >
+                                ✕ Reject
+                              </button>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    });
+                  }
+                  if (dashboardSummary.alerts && dashboardSummary.alerts.length > 0) {
+                    return dashboardSummary.alerts.map((a, i) => {
+                      const isHigh = a.priorityLevel === "high";
+                      const isMed = a.priorityLevel === "medium";
+                      const bg = isHigh ? "#fef2f2" : (isMed ? "#fffbeb" : "#f0fdf4");
+                      const border = isHigh ? "#fca5a5" : (isMed ? "#fcd34d" : "#bbf7d0");
+                      const text = isHigh ? "#991b1b" : (isMed ? "#92400e" : "#166534");
+                      return (
+                        <div key={i} style={{ background: bg, border: `1.5px solid ${border}`, padding: "12px 16px", borderRadius: "12px", color: text }}>
+                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "900", textTransform: "uppercase" }}>
+                            <span>{a.priority}</span>
+                            {a.demandIncrease > 0 && <span>+{a.demandIncrease}% Spike</span>}
+                          </div>
+                          <div style={{ fontSize: "0.85rem", fontWeight: "800", margin: "6px 0" }}>{a.route}</div>
+                          <div style={{ fontSize: "0.8rem", fontWeight: "600" }}>Recommendation: {a.recommendation}</div>
+                          <div style={{ fontSize: "0.72rem", opacity: 0.85, marginTop: "4px" }}>{a.explanation}</div>
+                        </div>
+                      );
+                    });
+                  }
                   return (
-                    <div key={i} style={{ background: bg, border: `1.5px solid ${border}`, padding: "12px 16px", borderRadius: "12px", color: text }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "900", textTransform: "uppercase" }}>
-                        <span>{a.priority}</span>
-                        {a.demandIncrease > 0 && <span>+{a.demandIncrease}% Spike</span>}
-                      </div>
-                      <div style={{ fontSize: "0.85rem", fontWeight: "800", margin: "6px 0" }}>{a.route}</div>
-                      <div style={{ fontSize: "0.8rem", fontWeight: "600" }}>Recommendation: {a.recommendation}</div>
-                      <div style={{ fontSize: "0.72rem", opacity: 0.85, marginTop: "4px" }}>{a.explanation}</div>
+                    <div style={{ textAlign: "center", padding: "24px", color: "#64748b", fontSize: "0.82rem", background: "#f8fafc", borderRadius: "12px", border: "1px dashed #cbd5e1" }}>
+                      <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>✅</div>
+                      <div style={{ fontWeight: "700" }}>All operations normal</div>
+                      <div style={{ marginTop: "4px", opacity: 0.75 }}>No pending extra-bus or reduce-bus alerts right now.</div>
                     </div>
                   );
-                }) : (
-                  <div style={{ textAlign: "center", padding: "24px", color: "#64748b", fontSize: "0.82rem", background: "#f8fafc", borderRadius: "12px", border: "1px dashed #cbd5e1" }}>
-                    <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>✅</div>
-                    <div style={{ fontWeight: "700" }}>All operations normal</div>
-                    <div style={{ marginTop: "4px", opacity: 0.75 }}>No fleet alerts at this time. Current capacity is adequate.</div>
-                  </div>
-                )}
+                })()}
               </div>
             </div>
           </div>
@@ -3817,7 +3962,7 @@ export default function AdminDashboard({ showAlert }) {
         );
       })()}
 
-      {(adminTab === "predictive-analytics" || adminTab === "dynamic-pricing") && (
+      {adminTab === "dynamic-pricing" && (
         <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px", animation: "fadeIn 0.3s ease-in-out" }}>
           <div>
             <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Time Period</label>
@@ -4416,6 +4561,340 @@ export default function AdminDashboard({ showAlert }) {
               </div>
             </div>
 
+            {/* Feature 1: 7-30 Day Passenger Demand Forecast vs Last Year + Festival Markers */}
+            {(() => {
+              const mlList = Array.isArray(mlForecastData?.forecasts) ? mlForecastData.forecasts : [];
+              const bench = mlForecastData?.benchmark || {};
+              const isLivePython = mlForecastData?.source === "PYTHON_ML";
+              const accPct = bench.poc6RouteWapePct ? Math.round(100 - bench.poc6RouteWapePct) : 87;
+              const ruleAccPct = bench.ruleHeuristicWapePct ? Math.round(100 - bench.ruleHeuristicWapePct) : 81;
+              const totalPred = mlList.reduce((s, r) => s + (r.predictedPassengers || 0), 0);
+              const totalLy = mlList.reduce((s, r) => s + (r.lastYearPassengers || 0), 0);
+              const totalYoyPct = totalLy > 0 ? Math.round(((totalPred - totalLy) / totalLy) * 1000) / 10 : 0;
+              const festDaysCount = mlList.filter(r => Boolean(r.festivalName)).length;
+              const overCapCount = mlList.filter(r => (r.busGap || 0) > 0).length;
+              const peakRow = mlList.reduce((best, r) => (!best || (r.predictedPassengers || 0) > (best.predictedPassengers || 0) ? r : best), null);
+
+              return (
+                <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "22px", marginBottom: "24px", boxShadow: "0 4px 14px rgba(15,23,42,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                    <div>
+                      <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
+                        <h4 style={{ margin: 0, fontSize: "1.12rem", fontWeight: "900", color: "#0f172a" }}>
+                          Passenger Demand Forecast (Next {mlHorizonDays} Days)
+                        </h4>
+                        <span style={{
+                          padding: "3px 10px", borderRadius: "999px", fontSize: "0.72rem", fontWeight: "800",
+                          background: isLivePython ? "#ecfdf5" : "#fffbeb",
+                          color: isLivePython ? "#065f46" : "#92400e",
+                          border: `1px solid ${isLivePython ? "#6ee7b7" : "#fde68a"}`
+                        }}>
+                          {isLivePython ? `Smart AI Forecast Active (~${accPct}% Accurate)` : "Basic Estimate Mode (AI Service Offline)"}
+                        </span>
+                      </div>
+                      <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                        {isLivePython
+                          ? `Shows expected passengers per route and date vs. last year (tested ~${accPct}% accurate, usually within ±${Math.round(bench.poc6RouteMaeSeats || 25)} seats — more accurate than our old formula at ~${ruleAccPct}%).`
+                          : "Start the Python AI service on port 8001 to see live historical-trained forecasts."}
+                      </p>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <select
+                        value={mlRouteFilter}
+                        onChange={(e) => setMlRouteFilter(e.target.value)}
+                        style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "700", color: "#1e293b" }}
+                      >
+                        <option value="R1">Bengaluru ➔ Chennai</option>
+                        <option value="R2">Chennai ➔ Bengaluru</option>
+                        <option value="R3">Bengaluru ➔ Vijayawada</option>
+                        <option value="R4">Vijayawada ➔ Bengaluru</option>
+                        <option value="R5">Chennai ➔ Madurai</option>
+                        <option value="R6">Madurai ➔ Chennai</option>
+                        <option value="ALL">All 6 Key Routes</option>
+                      </select>
+
+                      {[7, 14, 30].map(d => (
+                        <button
+                          key={d}
+                          type="button"
+                          onClick={() => setMlHorizonDays(d)}
+                          style={{
+                            padding: "7px 12px", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer",
+                            border: mlHorizonDays === d ? "1px solid #2563eb" : "1px solid #cbd5e1",
+                            background: mlHorizonDays === d ? "#2563eb" : "#f8fafc",
+                            color: mlHorizonDays === d ? "#ffffff" : "#334155"
+                          }}
+                        >
+                          Next {d} Days
+                        </button>
+                      ))}
+
+                      <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: "700", color: "#475569" }}>
+                        From:
+                        <input
+                          type="date"
+                          value={mlStartDate}
+                          onChange={(e) => setMlStartDate(e.target.value)}
+                          style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {mlForecastLoading ? (
+                    <div style={{ padding: "24px", textAlign: "center", color: "#64748b", fontWeight: "700" }}>
+                      Calculating expected passenger demand...
+                    </div>
+                  ) : mlList.length === 0 ? (
+                    <div style={{ padding: "20px", textAlign: "center", color: "#64748b", background: "#f8fafc", borderRadius: "10px" }}>
+                      No forecast data available yet. Check that the backend server is running.
+                    </div>
+                  ) : (
+                    <>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "12px", marginBottom: "18px" }}>
+                        <div style={{ background: "#eff6ff", padding: "12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Expected Passengers</div>
+                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e3a8a" }}>{totalPred.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.74rem", color: "#1d4ed8" }}>Total across {mlList.length} upcoming trips/days</div>
+                        </div>
+                        <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Last Year (Same Weekday)</div>
+                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e293b" }}>{totalLy.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.74rem", fontWeight: "700", color: totalYoyPct >= 0 ? "#059669" : "#dc2626" }}>
+                            {totalYoyPct >= 0 ? `+${totalYoyPct}% more than last year` : `${Math.abs(totalYoyPct)}% less than last year`}
+                          </div>
+                        </div>
+                        <div style={{ background: "#faf5ff", padding: "12px", borderRadius: "10px", border: "1px solid #e9d5ff" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>Busiest Day Ahead</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: "#581c87" }}>
+                            {peakRow ? `${peakRow.predictedPassengers} Passengers` : "-"}
+                          </div>
+                          <div style={{ fontSize: "0.74rem", color: "#7e22ce" }}>
+                            {peakRow ? `${peakRow.dayOfWeek}, ${peakRow.date} (${peakRow.routeLabel})` : ""}
+                          </div>
+                        </div>
+                        <div style={{ background: overCapCount > 0 ? "#fef2f2" : "#ecfdf5", padding: "12px", borderRadius: "10px", border: `1px solid ${overCapCount > 0 ? "#fecaca" : "#a7f3d0"}` }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: overCapCount > 0 ? "#991b1b" : "#065f46", textTransform: "uppercase" }}>Bus Shortage & Festivals</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: overCapCount > 0 ? "#7f1d1d" : "#064e3b" }}>
+                            {overCapCount > 0 ? `${overCapCount} Days Short on Seats` : "Enough Buses Planned"}
+                          </div>
+                          <div style={{ fontSize: "0.74rem", color: overCapCount > 0 ? "#b91c1c" : "#047857" }}>{festDaysCount} festival travel days marked</div>
+                        </div>
+                      </div>
+
+                      <ForecastComparisonChart
+                        forecasts={mlList}
+                        routeFilter={mlRouteFilter}
+                        horizonDays={mlHorizonDays}
+                      />
+                      <ForecastSecondaryChart
+                        forecasts={mlList}
+                        routeFilter={mlRouteFilter}
+                        horizonDays={mlHorizonDays}
+                      />
+
+                      <div style={{ overflowX: "auto", maxHeight: "360px", overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", textAlign: "left" }}>
+                          <thead style={{ position: "sticky", top: 0, background: "#f1f5f9", zIndex: 1 }}>
+                            <tr style={{ borderBottom: "1.5px solid #cbd5e1" }}>
+                              <th style={{ padding: "10px" }}>Travel Date</th>
+                              <th style={{ padding: "10px" }}>Route</th>
+                              <th style={{ padding: "10px" }}>Upcoming Festival / Event</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>Expected Passengers</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>Last Year Passengers</th>
+                              <th style={{ padding: "10px", textAlign: "right" }}>vs. Last Year</th>
+                              <th style={{ padding: "10px", textAlign: "center" }}>Buses Needed vs. Planned</th>
+                              <th style={{ padding: "10px" }}>Main Reason</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {mlList.slice(0, 60).map((r) => {
+                              const over = (r.busGap || 0) > 0;
+                              let festLabel = "";
+                              if (r.festivalName) {
+                                if (r.daysFromFestival === 0) {
+                                  festLabel = `${r.festivalName} Day`;
+                                } else if (r.daysFromFestival < 0) {
+                                  const dAbs = Math.abs(r.daysFromFestival);
+                                  festLabel = `${r.festivalName} (${dAbs} ${dAbs === 1 ? "day" : "days"} before)`;
+                                } else {
+                                  festLabel = `${r.festivalName} (${r.daysFromFestival} ${r.daysFromFestival === 1 ? "day" : "days"} after)`;
+                                }
+                              }
+                              return (
+                                <tr key={`${r.routeId}-${r.date}`} style={{ borderBottom: "1px solid #f1f5f9", background: r.festivalName ? "#faf5ff" : "#ffffff" }}>
+                                  <td style={{ padding: "9px 10px", fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap" }}>
+                                    {r.date} <span style={{ color: r.isWeekend ? "#2563eb" : "#64748b", fontSize: "0.74rem" }}>({r.dayOfWeek}{r.isWeekend ? " · Weekend" : ""})</span>
+                                  </td>
+                                  <td style={{ padding: "9px 10px", fontWeight: "600", color: "#334155", whiteSpace: "nowrap" }}>{r.routeLabel}</td>
+                                  <td style={{ padding: "9px 10px" }}>
+                                    {r.festivalName ? (
+                                      <span style={{ background: "#ede9fe", color: "#6d28d9", padding: "2px 8px", borderRadius: "999px", fontSize: "0.7rem", fontWeight: "800", whiteSpace: "nowrap" }}>
+                                        {festLabel}
+                                      </span>
+                                    ) : (
+                                      <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>Normal Day</span>
+                                    )}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: "900", color: over ? "#dc2626" : "#1e3a8a" }}>
+                                    {r.predictedPassengers}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", color: "#475569", fontWeight: "600" }}>
+                                    {r.lastYearPassengers}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: "800", color: (r.vsLastYearPct || 0) >= 0 ? "#059669" : "#dc2626" }}>
+                                    {(r.vsLastYearPct || 0) >= 0 ? `+${r.vsLastYearPct}% higher` : `${Math.abs(r.vsLastYearPct)}% lower`}
+                                  </td>
+                                  <td style={{ padding: "9px 10px", textAlign: "center", fontWeight: "700", color: over ? "#dc2626" : "#334155", whiteSpace: "nowrap" }}>
+                                    <div>{r.busesNeeded} needed / {r.scheduledBuses} planned</div>
+                                    <div style={{ fontSize: "0.68rem", color: over ? "#dc2626" : "#059669", fontWeight: "800" }}>
+                                      {over ? `+${r.busGap} Extra Bus Needed` : `${r.capacitySeats} seats capacity (OK)`}
+                                    </div>
+                                  </td>
+                                  <td style={{ padding: "9px 10px", color: "#475569", fontSize: "0.75rem" }}>
+                                    {r.reasonSummary}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
+
+            {/* Feature 2: Extra-Bus & Reduce-Bus Action Alerts (with Approve / Reject) */}
+            {(() => {
+              const allAlerts = Array.isArray(fleetAlertsData?.alerts) ? fleetAlertsData.alerts : [];
+              const visibleAlerts = alertStatusFilter === "ALL"
+                ? allAlerts
+                : allAlerts.filter(a => a.status === alertStatusFilter);
+
+              return (
+                <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "22px", marginBottom: "24px", boxShadow: "0 4px 14px rgba(15,23,42,0.03)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
+                    <div>
+                      <h4 style={{ margin: 0, fontSize: "1.12rem", fontWeight: "900", color: "#0f172a" }}>
+                        Extra-Bus &amp; Reduce-Bus Action Alerts
+                      </h4>
+                      <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                        Approve dispatches a free reserve bus + assigns a preferred-route driver (or removes an empty low-load trip) directly in PostgreSQL.
+                      </p>
+                    </div>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                      {[
+                        { id: "PENDING", label: `Pending (${fleetAlertsData?.pendingCount || 0})` },
+                        { id: "APPROVED", label: `Approved (${fleetAlertsData?.approvedCount || 0})` },
+                        { id: "REJECTED", label: `Rejected (${fleetAlertsData?.rejectedCount || 0})` },
+                        { id: "ALL", label: `All (${allAlerts.length})` }
+                      ].map(tab => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => setAlertStatusFilter(tab.id)}
+                          style={{
+                            padding: "6px 12px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: "800", cursor: "pointer",
+                            border: alertStatusFilter === tab.id ? "1px solid #0f172a" : "1px solid #cbd5e1",
+                            background: alertStatusFilter === tab.id ? "#0f172a" : "#f8fafc",
+                            color: alertStatusFilter === tab.id ? "#ffffff" : "#334155"
+                          }}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {fleetAlertsLoading ? (
+                    <div style={{ padding: "20px", textAlign: "center", color: "#64748b", fontWeight: "700" }}>
+                      Checking route capacity against forecasted passenger demand...
+                    </div>
+                  ) : visibleAlerts.length === 0 ? (
+                    <div style={{ padding: "20px", textAlign: "center", color: "#64748b", background: "#f8fafc", borderRadius: "10px", border: "1px dashed #cbd5e1" }}>
+                      No {alertStatusFilter === "ALL" ? "" : alertStatusFilter.toLowerCase()} bus alerts for this filter.
+                    </div>
+                  ) : (
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))", gap: "14px" }}>
+                      {visibleAlerts.map((a) => {
+                        const isAdd = a.alertType === "ADD_BUS";
+                        const isPending = a.status === "PENDING";
+                        const isApproved = a.status === "APPROVED";
+                        const busy = decidingAlertKey === a.alertKey;
+                        const cardBg = isApproved ? "#f0fdf4" : (a.status === "REJECTED" ? "#f8fafc" : (isAdd ? "#fef2f2" : "#fffbeb"));
+                        const cardBorder = isApproved ? "#86efac" : (a.status === "REJECTED" ? "#cbd5e1" : (isAdd ? "#fca5a5" : "#fcd34d"));
+                        const accentColor = isApproved ? "#166534" : (a.status === "REJECTED" ? "#475569" : (isAdd ? "#991b1b" : "#92400e"));
+
+                        return (
+                          <div key={a.alertKey} style={{ background: cardBg, border: `1.5px solid ${cardBorder}`, borderRadius: "14px", padding: "16px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "10px" }}>
+                            <div>
+                              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                                <span style={{ fontSize: "0.72rem", fontWeight: "900", textTransform: "uppercase", color: accentColor }}>
+                                  {a.suggestionTitle}
+                                </span>
+                                <span style={{
+                                  padding: "2px 8px", borderRadius: "999px", fontSize: "0.68rem", fontWeight: "800",
+                                  background: isApproved ? "#dcfce7" : (isPending ? "#ffffff" : "#e2e8f0"),
+                                  color: accentColor, border: `1px solid ${cardBorder}`
+                                }}>
+                                  {a.status}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: "0.95rem", fontWeight: "800", color: "#0f172a" }}>
+                                {a.routeLabel} · {a.date} ({a.dayOfWeek})
+                              </div>
+                              <div style={{ fontSize: "0.8rem", color: "#334155", marginTop: "6px", lineHeight: "1.4" }}>
+                                <strong>Why:</strong> {a.reasonText}
+                              </div>
+                              <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "8px", background: "rgba(255,255,255,0.7)", padding: "8px 10px", borderRadius: "8px" }}>
+                                {isAdd ? (
+                                  <>
+                                    <div><strong>Reserve Bus Ready:</strong> {a.recommendedReserveBus || "Check Pool"} ({a.reserveBusesFreeCount ?? "-"} free)</div>
+                                    <div><strong>Suggested Driver:</strong> {a.recommendedDriver || "Check Drivers"} ({a.freePreferredDriversCount ?? "-"} preferred free)</div>
+                                  </>
+                                ) : (
+                                  <div><strong>Expected Load:</strong> {a.predictedPassengers} passengers vs. {a.scheduledCapacity} seats ({a.predictedOccupancyPct}% full)</div>
+                                )}
+                              </div>
+                              {!isPending && a.actionNote && (
+                                <div style={{ fontSize: "0.74rem", color: accentColor, fontWeight: "700", marginTop: "8px" }}>
+                                  Decision Note: {a.actionNote}
+                                </div>
+                              )}
+                            </div>
+
+                            {isPending && (
+                              <div style={{ display: "flex", gap: "8px", marginTop: "4px" }}>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleAlertDecision(a, "APPROVE")}
+                                  style={{ flex: 1, padding: "9px 12px", background: "#059669", color: "#ffffff", border: "none", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                                >
+                                  {busy ? "Applying..." : (isAdd ? "✓ Approve & Dispatch Bus" : "✓ Approve & Reduce Bus")}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() => handleAlertDecision(a, "REJECT")}
+                                  style={{ padding: "9px 14px", background: "#ffffff", color: "#475569", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                                >
+                                  ✕ Reject
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* AI operations summary */}
             <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", borderRadius: "16px", padding: "24px", marginBottom: "24px" }}>
               <h4 style={{ margin: "0 0 16px 0", fontSize: "1.15rem", fontWeight: "900", color: "#581c87", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#581c87" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg>Premium AI Operations Summary</h4>
@@ -4978,47 +5457,7 @@ export default function AdminDashboard({ showAlert }) {
             </div>
 
             {/* Dynamic Charts Section */}
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(400px, 1fr))", gap: "24px", marginBottom: "24px" }}>
-              {/* Daily passenger trend chart */}
-              <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                <h4 style={{ margin: "0 0 12px 0", fontSize: "0.9rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>Passenger Trend (Daily Aggregated Passengers)</h4>
-                <div style={{ height: "160px", display: "flex", alignItems: "flex-end", gap: "10px", borderBottom: "2px solid #cbd5e1", paddingBottom: "10px" }}>
-                  {dailyAggregatedList.map((d, i) => {
-                    const maxP = Math.max(...dailyAggregatedList.map(x => x.passengers || 1), 1);
-                    const h = (d.passengers / maxP) * 120;
-                    return (
-                      <div key={i} style={{ flex: 1, display: "flex", flexDirection: "column", alignItems: "center", gap: "4px" }}>
-                        <span style={{ fontSize: "0.65rem", fontWeight: "700" }}>{d.passengers}</span>
-                        <div style={{ width: "100%", height: `${h}px`, background: "linear-gradient(to top, #cf2e2e, #ff6b6b)", borderRadius: "4px 4px 0 0" }}></div>
-                        <span style={{ fontSize: "0.65rem", color: "#64748b" }}>{d.date.substring(5)}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Intents vs Bookings chart */}
-              <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                <h4 style={{ margin: "0 0 12px 0", fontSize: "0.9rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>Booking Trend (Daily Aggregated Intents vs Bookings)</h4>
-                <div style={{ height: "160px", display: "flex", alignItems: "flex-end", gap: "10px", borderBottom: "2px solid #cbd5e1", paddingBottom: "10px" }}>
-                  {dailyAggregatedList.map((d, i) => {
-                    const maxI = Math.max(...dailyAggregatedList.map(x => x.intents || 1), 1);
-                    const hIntents = (d.intents / maxI) * 120;
-                    const hBookings = (d.bookings / maxI) * 120;
-                    return (
-                      <div key={i} style={{ flex: 1, display: "flex", alignItems: "flex-end", height: "100%", gap: "2px" }}>
-                        <div style={{ flex: 1, height: `${hIntents}px`, background: "#4f46e5", borderRadius: "2px 2px 0 0" }} title={`Intents: ${d.intents}`}></div>
-                        <div style={{ flex: 1, height: `${hBookings}px`, background: "#059669", borderRadius: "2px 2px 0 0" }} title={`Bookings: ${d.bookings}`}></div>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div style={{ display: "flex", gap: "16px", marginTop: "10px", justifyContent: "center", fontSize: "0.7rem", fontWeight: "700" }}>
-                  <span style={{ color: "#4f46e5" }}>● Intents</span>
-                  <span style={{ color: "#059669" }}>● Bookings</span>
-                </div>
-              </div>
-            </div>
+            <LiveActivityTrendsSection dailyAggregatedList={dailyAggregatedList} />
 
             {/* Prediction Comparison Log Dashboard */}
             {(() => {
