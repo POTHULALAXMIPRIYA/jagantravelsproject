@@ -23,7 +23,7 @@ class JagantravelsApplicationTests {
     @Test
     @org.springframework.transaction.annotation.Transactional
     void testSearchBusesV2ChennaiCoimbatore() {
-        System.out.println("--- SEARCH BUSES V2 CHENNAI -> COIMBATORE ---");
+        System.out.println("--- SEARCH BUSSES V2 CHENNAI -> COIMBATORE ---");
         com.jagan.controller.SearchRequest request = new com.jagan.controller.SearchRequest();
         request.setSourceCity("Chennai");
         request.setDestinationCity("Coimbatore");

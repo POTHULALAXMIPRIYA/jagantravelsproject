@@ -825,24 +825,25 @@
 
 .jt-nav-link {
   font-family: 'Montserrat', sans-serif;
-  font-size: 0.9rem;
-  font-weight: 700;
+  font-size: 0.8rem;
+  font-weight: 600;
   color: #374151;
   background: none;
   border: none;
-  padding: 8px 18px;
+  padding: 7px 13px;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  white-space: nowrap;
 }
 
-.jt-nav-link:hover {
-  color: #ffffff;
-  background: #5d6cb9;
+.jt-nav-link:not(.active):hover {
+  color: #4f5db3;
+  background: rgba(111, 126, 213, 0.12);
   transform: translateY(-1px);
-  box-shadow: 0 4px 12px rgba(111, 126, 213, 0.2);
+  box-shadow: 0 4px 12px rgba(111, 126, 213, 0.12);
 }
 
 .jt-nav-link.active {
@@ -854,22 +855,24 @@
 .jt-dash-logo {
   display: flex;
   flex-direction: column;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .jt-logo-main {
   font-family: 'DM Serif Display', serif;
   font-weight: 400;
-  font-size: 2.3rem;
+  font-size: 1.85rem;
   line-height: 0.95;
-  letter-spacing: 2px;
+  letter-spacing: 1.5px;
   color: #000000;
 }
 
 .jt-logo-sub {
-  font-size: 0.95rem;
-  font-weight: 800;
+  font-size: 0.75rem;
+  font-weight: 700;
   color: #6f7ed5;
-  letter-spacing: 4px;
+  letter-spacing: 3px;
   text-transform: uppercase;
   text-align: left;
   display: block;
@@ -3457,17 +3460,19 @@
 }
 
 .jt-checkout-content-grid {
-   display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  display: grid;
+  grid-template-columns: minmax(440px, 1.2fr) minmax(0, 1fr);
   gap: 30px;
   align-items: flex-start;
   width: 100%;
+  min-width: 0;
 }
 
 .jt-checkout-left-col {
   display: flex;
   flex-direction: column;
   gap: 24px;
+  min-width: 0;
 }
 
 .jt-checkout-right-col {
@@ -3476,6 +3481,7 @@
   gap: 24px;
   position: sticky;
   top: 20px;
+  min-width: 0;
 }
 
 .jt-checkout-decks-card {
@@ -6052,8 +6058,8 @@
   }
 }
 .jt-checkout-content-grid {
- display: grid;
-  grid-template-columns: 1.2fr 1fr;
+  display: grid;
+  grid-template-columns: minmax(440px, 1.2fr) minmax(0, 1fr);
   gap: 30px;
   align-items: flex-start;
   width: 100%;

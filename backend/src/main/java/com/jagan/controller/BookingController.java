@@ -329,4 +329,63 @@ public class BookingController {
             @RequestParam String journeyDate) {
         return bookingRepository.findBookedSeatsByBusIdAndDate(busId, journeyDate);
     }
+
+    @GetMapping("/popular-routes")
+    public List<java.util.Map<String, Object>> getPopularRoutes(
+            @RequestParam(required = false) Long userId) {
+        java.util.Map<String, java.util.Map<String, Object>> routeMap = new java.util.LinkedHashMap<>();
+
+        if (userId != null) {
+            java.util.Map<String, Integer> routeCounts = new java.util.HashMap<>();
+            java.util.Map<String, Booking> sampleBookings = new java.util.HashMap<>();
+
+            for (Booking b : bookingRepository.findAll()) {
+                if (b.getUserId() != null && b.getUserId().equals(userId)
+                        && "CONFIRMED".equalsIgnoreCase(b.getStatus())) {
+                    String from = b.getFromCity();
+                    String to = b.getToCity();
+                    if (from != null && to != null && !from.isBlank() && !to.isBlank()) {
+                        String key = from + "|" + to;
+                        routeCounts.put(key, routeCounts.getOrDefault(key, 0) + 1);
+                        sampleBookings.putIfAbsent(key, b);
+                    }
+                }
+            }
+
+            routeCounts.entrySet().stream()
+                .sorted((a, b) -> Integer.compare(b.getValue(), a.getValue()))
+                .limit(4)
+                .forEach(entry -> {
+                    Booking sample = sampleBookings.get(entry.getKey());
+                    java.util.Map<String, Object> card = new java.util.LinkedHashMap<>();
+                    card.put("from", sample.getFromCity());
+                    card.put("to", sample.getToCity());
+                    card.put("price", "₹" + (sample.getFare() > 0 ? (int) sample.getFare() : 650));
+                    card.put("duration", "7h 00m");
+                    card.put("buses", "Frequent Service");
+                    routeMap.put(entry.getKey(), card);
+                });
+        }
+
+        if (routeMap.size() < 4) {
+            for (Bus bus : busRepository.findAll()) {
+                if (routeMap.size() >= 4) break;
+                String from = bus.getSource();
+                String to = bus.getDestination();
+                if (from == null || to == null || from.isBlank() || to.isBlank()) continue;
+                String key = from + "|" + to;
+                if (!routeMap.containsKey(key)) {
+                    java.util.Map<String, Object> card = new java.util.LinkedHashMap<>();
+                    card.put("from", from);
+                    card.put("to", to);
+                    card.put("price", "₹" + (bus.getFare() > 0 ? (int) bus.getFare() : 650));
+                    card.put("duration", "7h 00m");
+                    card.put("buses", "Daily Service");
+                    routeMap.put(key, card);
+                }
+            }
+        }
+
+        return new java.util.ArrayList<>(routeMap.values());
+    }
 }
