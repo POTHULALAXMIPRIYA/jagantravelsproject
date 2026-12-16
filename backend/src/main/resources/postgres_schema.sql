@@ -118,11 +118,14 @@ CREATE TABLE IF NOT EXISTS festival_calendar (
     festival_name VARCHAR(255),
     state_name VARCHAR(255),
     festival_date DATE,
+    end_date DATE,
+    route_code VARCHAR(32) DEFAULT 'ALL',
     demand_increase_percentage INTEGER,
     dynamic_price_percentage INTEGER,
     festival_type VARCHAR(255),
     holiday_type VARCHAR(255),
-    description VARCHAR(255)
+    description VARCHAR(255),
+    is_active BOOLEAN DEFAULT TRUE
 );
 
 CREATE TABLE IF NOT EXISTS festival_route_impact (

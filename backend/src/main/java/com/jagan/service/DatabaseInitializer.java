@@ -15,6 +15,9 @@ public class DatabaseInitializer implements CommandLineRunner {
     private FleetService fleetService;
 
     @Autowired
+    private FestivalService festivalService;
+
+    @Autowired
     private com.jagan.repository.UserRepository userRepository;
 
     @Override
@@ -324,6 +327,20 @@ public class DatabaseInitializer implements CommandLineRunner {
             System.out.println("Note: status column alter skipped or already modified: " + e.getMessage());
         }
 
+        // Feature 3: Ensure festival_calendar has multi-day, route_code, and is_active columns
+        String[] festivalAlterQueries = {
+            "ALTER TABLE festival_calendar ADD COLUMN IF NOT EXISTS end_date DATE",
+            "ALTER TABLE festival_calendar ADD COLUMN IF NOT EXISTS route_code VARCHAR(32) DEFAULT 'ALL'",
+            "ALTER TABLE festival_calendar ADD COLUMN IF NOT EXISTS is_active BOOLEAN DEFAULT TRUE"
+        };
+        for (String alterSql : festivalAlterQueries) {
+            try {
+                jdbcTemplate.execute(alterSql);
+            } catch (Exception e) {
+                System.out.println("Note: festival_calendar alter skipped: " + e.getMessage());
+            }
+        }
+
         // --- Database Index Optimizations ---
         String[] indexQueries = {
             "CREATE INDEX IF NOT EXISTS idx_bookings_journey_date ON bookings (journey_date)",
@@ -397,6 +414,13 @@ public class DatabaseInitializer implements CommandLineRunner {
             fleetService.seedPocFleetData();
         } catch (Exception e) {
             System.err.println("Note: POC fleet seeding skipped/partial: " + e.getMessage());
+        }
+
+        // Seed default festival calendar if empty
+        try {
+            festivalService.seedDefaultFestivalsIfEmpty();
+        } catch (Exception e) {
+            System.err.println("Note: Festival seeding skipped/partial: " + e.getMessage());
         }
 
         // Seed default admin & demo passenger account if missing

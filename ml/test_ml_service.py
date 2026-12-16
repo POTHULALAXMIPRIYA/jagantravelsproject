@@ -68,6 +68,50 @@ class TestMlService(unittest.TestCase):
             api.get_forecast(route_id="R1", days=7, start_date="10-12-2026")
         self.assertEqual(bad_date_ctx.exception.status_code, 400)
 
+    def test_custom_pilgrimage_and_strike_route_scoping(self):
+        from datetime import date
+
+        overlay = {
+            "has_db_festivals": True,
+            "festivals": [
+                {
+                    "name": "Godavari Pushkaralu",
+                    "type": "Pilgrimage",
+                    "impact": "high",
+                    "start": date(2027, 7, 10),
+                    "end": date(2027, 7, 20),
+                    "demand_pct": 40,
+                    "price_pct": 20,
+                    "route_code": "R3",
+                    "is_db": True,
+                },
+                {
+                    "name": "Regional Transport Strike",
+                    "type": "Strike",
+                    "impact": "high",
+                    "start": date(2027, 8, 5),
+                    "end": date(2027, 8, 5),
+                    "demand_pct": -40,
+                    "price_pct": 0,
+                    "route_code": "ALL",
+                    "is_db": True,
+                },
+            ],
+        }
+
+        info_r3 = api.engine._festival_info(date(2027, 7, 15), "R3", overlay)
+        self.assertEqual(info_r3["festival_name"], "Godavari Pushkaralu")
+        self.assertEqual(info_r3["pilgrimage_active"], 1)
+        self.assertEqual(info_r3["custom_demand_pct"], 40)
+
+        info_r1 = api.engine._festival_info(date(2027, 7, 15), "R1", overlay)
+        self.assertIsNone(info_r1["festival_name"])
+
+        strike_info = api.engine._festival_info(date(2027, 8, 5), "R1", overlay)
+        self.assertEqual(strike_info["festival_name"], "Regional Transport Strike")
+        self.assertEqual(strike_info["festival_impact_code"], 0)
+        self.assertEqual(strike_info["custom_demand_pct"], -40)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -20,6 +20,12 @@ public class FestivalCalendar {
     @Column(name = "festival_date")
     private LocalDate festivalDate;
 
+    @Column(name = "end_date")
+    private LocalDate endDate;
+
+    @Column(name = "route_code")
+    private String routeCode = "ALL";
+
     @Column(name = "demand_increase_percentage")
     private Integer demandIncreasePercentage;
 
@@ -34,6 +40,9 @@ public class FestivalCalendar {
 
     @Column(name = "description")
     private String description;
+
+    @Column(name = "is_active")
+    private Boolean isActive = Boolean.TRUE;
 
     public FestivalCalendar() {
     }
@@ -68,6 +77,30 @@ public class FestivalCalendar {
 
     public void setFestivalDate(LocalDate festivalDate) {
         this.festivalDate = festivalDate;
+    }
+
+    public LocalDate getEndDate() {
+        return endDate;
+    }
+
+    public void setEndDate(LocalDate endDate) {
+        this.endDate = endDate;
+    }
+
+    public String getRouteCode() {
+        return routeCode;
+    }
+
+    public void setRouteCode(String routeCode) {
+        this.routeCode = routeCode;
+    }
+
+    public Boolean getIsActive() {
+        return isActive;
+    }
+
+    public void setIsActive(Boolean isActive) {
+        this.isActive = isActive;
     }
 
     public Integer getDemandIncreasePercentage() {

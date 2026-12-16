@@ -8,6 +8,7 @@ import {
   ForecastSecondaryChart,
   LiveActivityTrendsSection
 } from "./DemandForecastCharts.jsx";
+import FestivalCalendarPanel from "./FestivalCalendarPanel.jsx";
 
 const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
 
@@ -392,11 +393,11 @@ export default function AdminDashboard({ showAlert }) {
     }
   };
 
-  const fetchFleetAlerts = async (routeId = "ALL", days = 14) => {
+  const fetchFleetAlerts = async (routeId = "ALL", days = 14, startDate = undefined) => {
     setFleetAlertsLoading(true);
     try {
       const res = await axios.get("/api/admin/fleet/alerts", {
-        params: { routeId, days }
+        params: { routeId, days, ...(startDate ? { startDate } : {}) }
       });
       setFleetAlertsData(res.data || null);
     } catch (err) {
@@ -425,7 +426,11 @@ export default function AdminDashboard({ showAlert }) {
       });
       showAlert(res.data?.message || `Alert ${decision.toLowerCase()}ed.`);
       await Promise.all([
-        fetchFleetAlerts(adminTab === "predictive-analytics" ? mlRouteFilter : "ALL", 14),
+        fetchFleetAlerts(
+          adminTab === "predictive-analytics" ? mlRouteFilter : "ALL",
+          adminTab === "predictive-analytics" ? Math.min(30, mlHorizonDays) : 14,
+          adminTab === "predictive-analytics" ? mlStartDate : undefined
+        ),
         fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate),
         fetchFleetData(occupancyDate)
       ]);
@@ -439,7 +444,7 @@ export default function AdminDashboard({ showAlert }) {
   useEffect(() => {
     if (adminTab === "predictive-analytics") {
       fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
-      fetchFleetAlerts(mlRouteFilter, Math.min(30, mlHorizonDays));
+      fetchFleetAlerts(mlRouteFilter, Math.min(30, mlHorizonDays), mlStartDate);
     } else if (adminTab === "dashboard-summary") {
       fetchFleetAlerts("ALL", 14);
     }
@@ -1637,6 +1642,20 @@ export default function AdminDashboard({ showAlert }) {
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Driver Management ({drivers.length})</span>
+            </button>
+            <button
+              type="button"
+              className={`jt-admin-nav-btn ${adminTab === "festivals" ? "active" : ""}`}
+              onClick={() => setAdminTab("festivals")}
+              style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "festivals" ? "#cf2e2e" : "#fff", color: adminTab === "festivals" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
+                <rect x="3" y="4" width="18" height="18" rx="2" ry="2"/>
+                <line x1="16" y1="2" x2="16" y2="6"/>
+                <line x1="8" y1="2" x2="8" y2="6"/>
+                <line x1="3" y1="10" x2="21" y2="10"/>
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Festival &amp; Events</span>
             </button>
           </div>
         </div>
@@ -3962,6 +3981,17 @@ export default function AdminDashboard({ showAlert }) {
         );
       })()}
 
+      {adminTab === "festivals" && (
+        <FestivalCalendarPanel
+          showAlert={showAlert}
+          onCalendarUpdated={() => {
+            fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
+            fetchFleetAlerts(mlRouteFilter, Math.min(30, mlHorizonDays), mlStartDate);
+          }}
+          onOpenForecast={() => setAdminTab("predictive-analytics")}
+        />
+      )}
+
       {adminTab === "dynamic-pricing" && (
         <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px", animation: "fadeIn 0.3s ease-in-out" }}>
           <div>
@@ -4451,43 +4481,6 @@ export default function AdminDashboard({ showAlert }) {
         const paymentTimeoutRate = seatSelection > 0 ? Math.round((paymentTimeout / seatSelection) * 100) : 0;
         const abandonmentRate = todaySearches > 0 ? Math.round((abandonedJourneys / todaySearches) * 100) : 0;
 
-        const handleExportCSV = () => {
-          let csv = "data:text/csv;charset=utf-8,";
-          csv += "REPORT CATEGORY,METRIC FIELD,VALUE\n";
-          csv += `Today Summary,Total Searches,${todaySearches}\n`;
-          csv += `Today Summary,Bookings,${successfulBookings}\n`;
-          csv += `Today Summary,Revenue,INR ${revenueVal}\n`;
-          csv += `Today Summary,Occupancy,${avgOccupancyVal}%\n`;
-          csv += `Today Summary,Conversion Rate,${searchConversionRate}%\n`;
-          csv += `Passenger Behaviour,Today Searches,${todaySearches}\n`;
-          csv += `Passenger Behaviour,Seat Selections,${seatSelection}\n`;
-          csv += `Passenger Behaviour,Successful Bookings,${successfulBookings}\n`;
-          csv += `Passenger Behaviour,Cancellations,${cancelledTickets}\n`;
-          csv += `Passenger Behaviour,Payment Timeouts,${paymentTimeout}\n`;
-          csv += `Passenger Behaviour,Abandonments,${abandonedJourneys}\n`;
-          csv += `Fleet Recommendation,Current Capacity,${currentCapacity} Seats\n`;
-          csv += `Fleet Recommendation,Predicted Demand,${predictedDemandVal} Passengers\n`;
-          csv += `Fleet Recommendation,Additional Capacity Required,${addCapacityReq} Seats\n`;
-          csv += `Fleet Recommendation,Recommended Sleeper Buses,${sleeperBusesRec}\n`;
-          csv += `Fleet Recommendation,Recommended AC Sleeper Buses,${acSleeperBusesRec}\n`;
-
-          routePopularityList.forEach(rp => {
-            csv += `Route Ranking,Rank ${rp.rank} ${rp.route},Searches: ${rp.searches} | Bookings: ${rp.bookings} | Revenue: INR ${rp.revenue} | Occupancy: ${rp.occupancy}%\n`;
-          });
-
-          const encoded = encodeURI(csv);
-          const link = document.createElement("a");
-          link.setAttribute("href", encoded);
-          link.setAttribute("download", "JaganTravels_Analytics_Report.csv");
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-        };
-
-        const handleExportPrint = () => {
-          window.print();
-        };
-
         // Self-Learning & Model Evolution calculations
         const completedPH = safePH.filter(ph => new Date(ph.predictionDate) <= new Date("2026-07-14"));
         const accuracyLast7 = completedPH.slice(-7).length > 0 ? Math.round(completedPH.slice(-7).reduce((sum, ph) => sum + (ph.predictionAccuracy || 0), 0) / completedPH.slice(-7).length) : 0;
@@ -4550,14 +4543,6 @@ export default function AdminDashboard({ showAlert }) {
                     style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600", color: "#1e293b", outline: "none" }} 
                   />
                 </div>
-                 <button onClick={handleExportCSV} style={{ cursor: "pointer", padding: "8px 16px", borderRadius: "12px", background: "#059669", color: "#ffffff", border: "none", fontWeight: "800", fontSize: "0.8rem", transition: "all 0.2s", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="7 10 12 15 17 10"></polyline><line x1="12" y1="15" x2="12" y2="3"></line></svg>
-                  Export Excel/CSV
-                </button>
-                <button onClick={handleExportPrint} style={{ cursor: "pointer", padding: "8px 16px", borderRadius: "12px", background: "#2563eb", color: "#ffffff", border: "none", fontWeight: "800", fontSize: "0.8rem", transition: "all 0.2s", display: "inline-flex", alignItems: "center", gap: "6px" }}>
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
-                  Export PDF Report
-                </button>
               </div>
             </div>
 
@@ -4639,6 +4624,13 @@ export default function AdminDashboard({ showAlert }) {
                           style={{ padding: "6px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600" }}
                         />
                       </label>
+                      <button
+                        type="button"
+                        onClick={() => setAdminTab("festivals")}
+                        style={{ padding: "7px 11px", borderRadius: "8px", border: "1px solid #d8b4fe", background: "#faf5ff", color: "#6b21a8", fontSize: "0.76rem", fontWeight: "800", cursor: "pointer" }}
+                      >
+                        Edit Festivals &amp; Events ➔
+                      </button>
                     </div>
                   </div>
 

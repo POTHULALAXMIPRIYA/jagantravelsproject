@@ -3,6 +3,7 @@ package com.jagan;
 import com.jagan.controller.MlForecastController;
 import com.jagan.entity.*;
 import com.jagan.repository.*;
+import com.jagan.service.FestivalService;
 import com.jagan.service.FleetAlertService;
 import com.jagan.service.FleetService;
 import com.jagan.service.PredictionEngine;
@@ -32,6 +33,7 @@ class PocFeaturesUnitTests {
     @Mock private DriverAssignmentRepository driverAssignmentRepository;
     @Mock private BookingRepository bookingRepository;
     @Mock private FestivalCalendarRepository festivalCalendarRepository;
+    @Mock private com.jagan.repository.FestivalRouteImpactRepository festivalRouteImpactRepository;
     @Mock private PredictionEngine predictionEngine;
     @Mock private FleetAlertDecisionRepository decisionRepository;
 
@@ -42,6 +44,7 @@ class PocFeaturesUnitTests {
     private MlForecastController mlForecastController;
 
     private FleetAlertService fleetAlertService;
+    private FestivalService festivalService;
 
     @BeforeEach
     void setUp() {
@@ -54,6 +57,11 @@ class PocFeaturesUnitTests {
         ReflectionTestUtils.setField(fleetAlertService, "tripScheduleRepository", tripScheduleRepository);
         ReflectionTestUtils.setField(fleetAlertService, "driverAssignmentRepository", driverAssignmentRepository);
         ReflectionTestUtils.setField(mlForecastController, "mlServiceUrl", "http://127.0.0.1:19999");
+
+        festivalService = new FestivalService();
+        ReflectionTestUtils.setField(festivalService, "festivalCalendarRepository", festivalCalendarRepository);
+        ReflectionTestUtils.setField(festivalService, "festivalRouteImpactRepository", festivalRouteImpactRepository);
+        ReflectionTestUtils.setField(festivalService, "routeMasterRepository", routeMasterRepository);
     }
 
     // ---------- Feature 7: FleetService tests ----------
@@ -274,8 +282,24 @@ class PocFeaturesUnitTests {
         reduceRow.put("seatsPerBus", 40);
         reduceRow.put("bookedSoFar", 10);
 
+        Map<String, Object> smallGapRow = new HashMap<>();
+        smallGapRow.put("routeId", "R1");
+        smallGapRow.put("routeLabel", "Bengaluru -> Chennai");
+        smallGapRow.put("originCity", "Bengaluru");
+        smallGapRow.put("destinationCity", "Chennai");
+        smallGapRow.put("date", "2026-12-13");
+        smallGapRow.put("dayOfWeek", "Sun");
+        smallGapRow.put("predictedPassengers", 212); // 12 seats short (<16), busGap=1 -> should still alert
+        smallGapRow.put("lastYearPassengers", 205);
+        smallGapRow.put("vsLastYearPct", 3.4);
+        smallGapRow.put("capacitySeats", 200);
+        smallGapRow.put("scheduledBuses", 5);
+        smallGapRow.put("seatsPerBus", 40);
+        smallGapRow.put("busGap", 1);
+        smallGapRow.put("bookedSoFar", 60);
+
         when(mockController.getForecast("ALL", 7, "2026-12-20"))
-                .thenReturn(ResponseEntity.ok(Map.of("source", "PYTHON_ML", "forecasts", List.of(addRow, reduceRow))));
+                .thenReturn(ResponseEntity.ok(Map.of("source", "PYTHON_ML", "forecasts", List.of(addRow, reduceRow, smallGapRow))));
         when(decisionRepository.findAll()).thenReturn(Collections.emptyList());
         when(mockFleetService.getRouteAvailability(any(), any(), any(), any(), any())).thenReturn(Map.of(
                 "reserveBusesFreeCount", 2,
@@ -286,9 +310,9 @@ class PocFeaturesUnitTests {
         ));
 
         Map<String, Object> generated = fleetAlertService.generateFleetAlerts("ALL", 7, LocalDate.of(2026, 12, 20));
-        assertEquals(2, generated.get("totalAlerts"));
-        assertEquals(2, generated.get("pendingCount"));
-        assertEquals(1, generated.get("addBusAlertsCount"));
+        assertEquals(3, generated.get("totalAlerts"));
+        assertEquals(3, generated.get("pendingCount"));
+        assertEquals(2, generated.get("addBusAlertsCount"));
         assertEquals(1, generated.get("reduceBusAlertsCount"));
 
         // Approve ADD_BUS alert
@@ -352,5 +376,68 @@ class PocFeaturesUnitTests {
                 "date", "2026-12-21",
                 "alertType", "REDUCE_BUS"
         )));
+    }
+
+    // ---------- Feature 3: Festival & Event Calendar Editor tests ----------
+
+    @Test
+    void testFestivalSaveValidatesDatesAndMatchesMultiDayRouteScopedEvents() {
+        FestivalCalendar invalid = new FestivalCalendar();
+        invalid.setFestivalName("Bad Range");
+        invalid.setFestivalDate(LocalDate.of(2027, 7, 20));
+        invalid.setEndDate(LocalDate.of(2027, 7, 10));
+        assertThrows(IllegalArgumentException.class, () -> festivalService.saveEvent(invalid));
+
+        FestivalCalendar pushkaralu = new FestivalCalendar();
+        pushkaralu.setFestivalName("Godavari Pushkaralu");
+        pushkaralu.setFestivalType("Pilgrimage");
+        pushkaralu.setFestivalDate(LocalDate.of(2027, 7, 10));
+        pushkaralu.setEndDate(LocalDate.of(2027, 7, 20));
+        pushkaralu.setRouteCode("R3");
+        pushkaralu.setDemandIncreasePercentage(40);
+        pushkaralu.setDynamicPricePercentage(20);
+        when(festivalCalendarRepository.save(any())).thenAnswer(inv -> {
+            FestivalCalendar f = inv.getArgument(0);
+            f.setId(77L);
+            return f;
+        });
+
+        FestivalCalendar saved = festivalService.saveEvent(pushkaralu);
+        assertEquals(77L, saved.getId());
+        assertEquals("R3", saved.getRouteCode());
+        assertTrue(Boolean.TRUE.equals(saved.getIsActive()));
+
+        RouteMaster r1 = new RouteMaster();
+        r1.setRouteCode("R1");
+        r1.setOriginCity("Bengaluru");
+        r1.setDestinationCity("Chennai");
+
+        RouteMaster r3 = new RouteMaster();
+        r3.setRouteCode("R3");
+        r3.setOriginCity("Bengaluru");
+        r3.setDestinationCity("Vijayawada");
+
+        when(routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc()).thenReturn(List.of(r1, r3));
+        when(festivalCalendarRepository.findAllByOrderByFestivalDateAscIdAsc()).thenReturn(List.of(saved));
+        when(festivalRouteImpactRepository.findByFestivalNameAndFromCityAndToCity(any(), any(), any()))
+                .thenReturn(Optional.empty());
+
+        // Inside range (July 15) on R3 -> matches!
+        com.jagan.dto.FestivalResponse matchR3 = festivalService.getFestivalDetails("Bengaluru", "Vijayawada", LocalDate.of(2027, 7, 15));
+        assertTrue(matchR3.isFestivalAvailable());
+        assertEquals("Godavari Pushkaralu", matchR3.getFestivalName());
+        assertEquals(40, matchR3.getExpectedDemandIncrease());
+        assertEquals(20, matchR3.getDynamicPricePercentage());
+
+        // Inside range (July 15) on R1 -> scoped to R3 only so no match!
+        com.jagan.dto.FestivalResponse matchR1 = festivalService.getFestivalDetails("Bengaluru", "Chennai", LocalDate.of(2027, 7, 15));
+        assertFalse(matchR1.isFestivalAvailable());
+
+        // Toggle pause -> deactivated event no longer applies
+        when(festivalCalendarRepository.findById(77L)).thenReturn(Optional.of(saved));
+        FestivalCalendar toggled = festivalService.toggleActive(77L);
+        assertFalse(toggled.getIsActive());
+        com.jagan.dto.FestivalResponse afterPause = festivalService.getFestivalDetails("Bengaluru", "Vijayawada", LocalDate.of(2027, 7, 15));
+        assertFalse(afterPause.isFestivalAvailable());
     }
 }
