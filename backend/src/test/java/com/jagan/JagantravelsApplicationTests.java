@@ -1,7 +1,7 @@
 package com.jagan;
 
 import com.jagan.entity.Bus;
-import com.jagan.service.DynamicPricingService;
+import com.jagan.service.PricingService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -12,7 +12,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class JagantravelsApplicationTests {
 
     @Autowired
-    private DynamicPricingService dynamicPricingService;
+    private PricingService pricingService;
 
     @Autowired
     private com.jagan.repository.BusRepository busRepository;
@@ -49,27 +49,30 @@ class JagantravelsApplicationTests {
         bus.setDestination("Bangalore");
         bus.setFare(1000.0);
         bus.setTotalSeats(40);
-        bus.setAvailableSeats(40); // occupancy 0% -> occupancyPct = 0
+        bus.setAvailableSeats(16); // 60% occupancy -> neutral load (no low-occupancy discount)
+
+        com.jagan.dto.PricingContextDTO simCtx = new com.jagan.dto.PricingContextDTO();
+        simCtx.setAdminSimulationStatus(true);
 
         System.out.println("--- DYNAMIC PRICING VERIFICATION TEST ---");
 
         // Monday
-        double mondayFare = dynamicPricingService.calculateDynamicFare(bus, "2026-07-06");
+        double mondayFare = pricingService.calculateFare(bus, "2026-07-06", null, simCtx).finalFare;
         // Friday
-        double fridayFare = dynamicPricingService.calculateDynamicFare(bus, "2026-07-03");
+        double fridayFare = pricingService.calculateFare(bus, "2026-07-03", null, simCtx).finalFare;
         // Saturday
-        double saturdayFare = dynamicPricingService.calculateDynamicFare(bus, "2026-07-04");
+        double saturdayFare = pricingService.calculateFare(bus, "2026-07-04", null, simCtx).finalFare;
         // Sunday
-        double sundayFare = dynamicPricingService.calculateDynamicFare(bus, "2026-07-05");
+        double sundayFare = pricingService.calculateFare(bus, "2026-07-05", null, simCtx).finalFare;
 
-        System.out.println("Monday Fare (Expected: 1000): " + mondayFare);
-        System.out.println("Friday Fare (Expected: 1100): " + fridayFare);
-        System.out.println("Saturday Fare (Expected: 1130): " + saturdayFare);
-        System.out.println("Sunday Fare (Expected: 1170): " + sundayFare);
+        System.out.println("Monday Fare: " + mondayFare);
+        System.out.println("Friday Fare: " + fridayFare);
+        System.out.println("Saturday Fare: " + saturdayFare);
+        System.out.println("Sunday Fare: " + sundayFare);
 
         assertTrue(fridayFare > mondayFare, "Friday Fare > Monday Fare failed");
         assertTrue(saturdayFare > fridayFare, "Saturday Fare > Friday Fare failed");
         assertTrue(sundayFare > saturdayFare, "Sunday Fare > Saturday Fare failed");
-        assertEquals(1000.0, mondayFare, 0.01, "Monday Fare must be base fare unless festival applies");
+        assertEquals(1000.0, mondayFare, 0.01, "Monday Fare at neutral occupancy must be base fare unless festival applies");
     }
 }

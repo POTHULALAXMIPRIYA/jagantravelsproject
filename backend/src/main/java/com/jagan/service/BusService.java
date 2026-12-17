@@ -290,7 +290,9 @@ public class BusService {
                     }
                 }
             }
-            int dynamicAvailable = Math.max(0, totalSeats - (int) bookedSeatsCount);
+            long bookedFromSched = schedOpt.map(s -> s.getBookedSeats() != null ? s.getBookedSeats().longValue() : 0L).orElse(0L);
+            long effectiveBooked = Math.max(bookedSeatsCount, bookedFromSched);
+            int dynamicAvailable = Math.max(0, totalSeats - (int) effectiveBooked);
             double currentOccupancy = ((double) (totalSeats - dynamicAvailable) / totalSeats) * 100.0;
 
             // Gather recent search and booking indicators for Demand Score
@@ -318,6 +320,8 @@ public class BusService {
             context.setSearchCounts((int) searchCountsVal);
             context.setBookingCounts((int) bookingCountsVal);
             context.setOccupancyPercentage(currentOccupancy);
+            context.setAvailableSeatsForDate(dynamicAvailable);
+            context.setTotalSeatsForDate(totalSeats);
             context.setVelocityRatio(velocityRatioVal);
             context.setLoyaltyLevel(loyaltyLevel);
 
@@ -342,7 +346,61 @@ public class BusService {
         }
         System.out.println("Buses before returning the response: " + responses.size());
 
+        // Feature 4: Capture every search (including 0-seat / sold-out searches) in booking_intent
+        logSearchIntentSafe(request, trimmedSource, trimmedDestination, parsedTravelDate, responses);
+
         return responses;
+    }
+
+    private void logSearchIntentSafe(SearchRequest request,
+                                     String source,
+                                     String destination,
+                                     LocalDate journeyDate,
+                                     List<BusSearchResponse> responses) {
+        if (source == null || source.isBlank() || destination == null || destination.isBlank() || bookingIntentRepository == null) {
+            return;
+        }
+        try {
+            int reqPax = (request != null && request.getPassengerCount() != null && request.getPassengerCount() > 0)
+                    ? request.getPassengerCount() : 1;
+            int openSeatsTotal = responses != null
+                    ? responses.stream().mapToInt(BusSearchResponse::getAvailableSeats).sum()
+                    : 0;
+            int busesWithSeats = responses != null
+                    ? (int) responses.stream().filter(r -> r.getAvailableSeats() > 0).count()
+                    : 0;
+
+            com.jagan.entity.BookingIntent intent = new com.jagan.entity.BookingIntent();
+            intent.setUserId(request != null ? request.getUserId() : null);
+            intent.setSource(FleetService.normalizeCity(source));
+            intent.setDestination(FleetService.normalizeCity(destination));
+            intent.setJourneyDate(journeyDate);
+            intent.setSearchTimestamp(java.time.LocalDateTime.now());
+            intent.setPassengerCount(reqPax);
+            intent.setBusType("ALL");
+            intent.setAvailableBusCount(busesWithSeats);
+            intent.setOpenSeatsAtSearch(openSeatsTotal);
+            intent.setSoldOutSearch(openSeatsTotal < reqPax);
+            intent.setBookingCompleted(false);
+            intent.setStatus(com.jagan.entity.IntentStatus.SEARCHED);
+            intent.setConfidenceScore(0.20);
+
+            java.time.DayOfWeek dow = journeyDate.getDayOfWeek();
+            intent.setWeekendFlag(dow == java.time.DayOfWeek.FRIDAY
+                    || dow == java.time.DayOfWeek.SATURDAY
+                    || dow == java.time.DayOfWeek.SUNDAY);
+            boolean isFest = false;
+            if (festivalService != null) {
+                try {
+                    com.jagan.dto.FestivalResponse fr = festivalService.getFestivalDetails(source, destination, journeyDate);
+                    isFest = fr != null && fr.isFestivalAvailable();
+                } catch (Exception ignored) {
+                }
+            }
+            intent.setFestivalFlag(isFest);
+            bookingIntentRepository.save(intent);
+        } catch (Exception ignored) {
+        }
     }
 
     private LocalDate parseDate(String travelDate) {

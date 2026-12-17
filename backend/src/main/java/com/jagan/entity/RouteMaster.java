@@ -43,6 +43,18 @@ public class RouteMaster {
     @Column(name = "max_fare_inr")
     private Double maxFareInr = 1650.0;
 
+    @Column(name = "early_bird_discount_pct")
+    private Double earlyBirdDiscountPct = 10.0;
+
+    @Column(name = "low_load_discount_pct")
+    private Double lowLoadDiscountPct = 10.0;
+
+    @Column(name = "scarcity_surge_pct")
+    private Double scarcitySurgePct = 15.0;
+
+    @Column(name = "auto_rules_enabled")
+    private Boolean autoRulesEnabled = Boolean.TRUE;
+
     @Column(name = "active")
     private Boolean active = true;
 
@@ -143,6 +155,38 @@ public class RouteMaster {
 
     public void setMaxFareInr(Double maxFareInr) {
         this.maxFareInr = maxFareInr;
+    }
+
+    public Double getEarlyBirdDiscountPct() {
+        return earlyBirdDiscountPct;
+    }
+
+    public void setEarlyBirdDiscountPct(Double earlyBirdDiscountPct) {
+        this.earlyBirdDiscountPct = earlyBirdDiscountPct;
+    }
+
+    public Double getLowLoadDiscountPct() {
+        return lowLoadDiscountPct;
+    }
+
+    public void setLowLoadDiscountPct(Double lowLoadDiscountPct) {
+        this.lowLoadDiscountPct = lowLoadDiscountPct;
+    }
+
+    public Double getScarcitySurgePct() {
+        return scarcitySurgePct;
+    }
+
+    public void setScarcitySurgePct(Double scarcitySurgePct) {
+        this.scarcitySurgePct = scarcitySurgePct;
+    }
+
+    public Boolean getAutoRulesEnabled() {
+        return autoRulesEnabled;
+    }
+
+    public void setAutoRulesEnabled(Boolean autoRulesEnabled) {
+        this.autoRulesEnabled = autoRulesEnabled;
     }
 
     public Boolean getActive() {

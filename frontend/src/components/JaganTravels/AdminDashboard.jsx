@@ -9,6 +9,9 @@ import {
   LiveActivityTrendsSection
 } from "./DemandForecastCharts.jsx";
 import FestivalCalendarPanel from "./FestivalCalendarPanel.jsx";
+import MissedDemandPanel from "./MissedDemandPanel.jsx";
+import RoutePricingRulesPanel from "./RoutePricingRulesPanel.jsx";
+import PriceLockAndHistoryPanel from "./PriceLockAndHistoryPanel.jsx";
 
 const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
 
@@ -252,8 +255,7 @@ export default function AdminDashboard({ showAlert }) {
     navigate("/", { replace: true });
   };
 
-  const [adminTab, setAdminTab] = useState("dashboard-summary"); 
-  const [showAllPredictions, setShowAllPredictions] = useState(false);
+  const [adminTab, setAdminTab] = useState("dashboard-summary");
 
   const [dashboardSummary, setDashboardSummary] = useState({
     totalPassengers: 0,
@@ -263,11 +265,7 @@ export default function AdminDashboard({ showAlert }) {
     highestDemandRoute: "None",
     highestRevenueRoute: "None",
     highestOccupancyRoute: "None",
-    predictionStatus: "Collecting Historical Data",
-    currentRecommendation: "Maintain current fleet",
-    recommendationReason: "Current capacity is adequate.",
-    recommendationConfidence: 85.0,
-    alerts: []
+    predictionStatus: "Collecting Historical Data"
   });
 
   const [fetchErrors, setFetchErrors] = useState({});
@@ -276,34 +274,7 @@ export default function AdminDashboard({ showAlert }) {
   const fetchDashboardSummary = async () => {
     try {
       const res = await axios.get("/api/admin/dashboard/dashboard-summary");
-      const summaryData = res.data;
-
-      // Also fetch live alerts from the dedicated endpoint and normalize fields
-      let liveAlerts = [];
-      try {
-        const alertsRes = await axios.get("/api/admin/dashboard/alerts");
-        const rawAlerts = Array.isArray(alertsRes.data) ? alertsRes.data : [];
-        liveAlerts = rawAlerts.map(a => {
-          // Normalize backend fields → frontend expected shape
-          const level = (a.level || "").toLowerCase();
-          const priorityLevel = level === "critical" ? "high" : level === "warning" ? "medium" : "low";
-          const priority = priorityLevel === "high" ? "HIGH PRIORITY ALERT" :
-                           priorityLevel === "medium" ? "MEDIUM PRIORITY ALERT" : "LOW PRIORITY ALERT";
-          return {
-            priorityLevel,
-            priority: a.priority || priority,
-            route: a.route || "",
-            recommendation: a.recommendation || a.type || "",
-            explanation: a.explanation || a.message || "",
-            demandIncrease: a.demandIncrease || 0
-          };
-        });
-      } catch (alertErr) {
-        console.warn("Could not fetch live alerts:", alertErr);
-      }
-
-      // Merge live alerts (override empty summary alerts)
-      setDashboardSummary({ ...summaryData, alerts: liveAlerts.length > 0 ? liveAlerts : (summaryData.alerts || []) });
+      setDashboardSummary(res.data || {});
       setFetchErrors(prev => ({ ...prev, summary: null }));
       setDbDisconnected(false);
     } catch (err) {
@@ -329,28 +300,8 @@ export default function AdminDashboard({ showAlert }) {
     avgOccupancy: 0,
     recordsCount: 0
   });
-  const [analyticsRoutes, setAnalyticsRoutes] = useState([]);
-  const [analyticsCharts, setAnalyticsCharts] = useState({
-    dailyTrends: [],
-    conversionFunnel: { intents: 0, seatSelected: 0, payment: 0, booked: 0, abandoned: 0 },
-    failureAnalysis: []
-  });
-  const [analyticsRecommendations, setAnalyticsRecommendations] = useState([]);
-  const [analyticsAlerts, setAnalyticsAlerts] = useState([]);
-  const [predictionHistory, setPredictionHistory] = useState([]);
   const [dailyAnalyticsList, setDailyAnalyticsList] = useState([]);
   const [pricingDataset, setPricingDataset] = useState([]);
-  const [pricingStats, setPricingStats] = useState({
-    totalRecords: 0,
-    avgBaseFare: 0,
-    avgFinalFare: 0,
-    avgIncreasePct: 0,
-    avgDemandScore: 0,
-    avgOccupancy: 0,
-    festivalTripsCount: 0
-  });
-
-  const [pricingRules, setPricingRules] = useState([]);
   const [simSource, setSimSource] = useState("Chennai");
   const [simDestination, setSimDestination] = useState("Bangalore");
   const [simTravelDate, setSimTravelDate] = useState(new Date().toISOString().split('T')[0]);
@@ -364,7 +315,6 @@ export default function AdminDashboard({ showAlert }) {
   const [simResult, setSimResult] = useState(null);
   const [simLoading, setSimLoading] = useState(false);
 
-  const [selectedPredictionDate, setSelectedPredictionDate] = useState("2026-07-15");
   const [mlRouteFilter, setMlRouteFilter] = useState("R1");
   const [mlHorizonDays, setMlHorizonDays] = useState(14);
   const [mlStartDate, setMlStartDate] = useState(() => {
@@ -482,22 +432,11 @@ export default function AdminDashboard({ showAlert }) {
       }
     };
 
-    if (adminTab === "performance") {
+    if (adminTab === "predictive-analytics") {
       fetchSafe(`/api/admin/dashboard/kpis${params}`, setAnalyticsKpis, "kpis");
-      fetchSafe(`/api/admin/dashboard/routes${params}`, setAnalyticsRoutes, "routes");
-      fetchSafe(`/api/admin/dashboard/charts${params}`, setAnalyticsCharts, "charts");
-      fetchSafe(`/api/admin/dashboard/daily-analytics${params}`, setDailyAnalyticsList, "daily-analytics");
-    } else if (adminTab === "predictive-analytics") {
-      fetchSafe(`/api/admin/dashboard/kpis${params}`, setAnalyticsKpis, "kpis");
-      fetchSafe(`/api/admin/dashboard/routes${params}`, setAnalyticsRoutes, "routes");
-      fetchSafe(`/api/admin/dashboard/recommendations?date=${selectedPredictionDate}`, setAnalyticsRecommendations, "recommendations");
-      fetchSafe(`/api/admin/dashboard/alerts?date=${selectedPredictionDate}`, setAnalyticsAlerts, "alerts");
-      fetchSafe(`/api/admin/dashboard/prediction-history`, setPredictionHistory, "prediction-history");
       fetchSafe(`/api/admin/dashboard/daily-analytics${params}`, setDailyAnalyticsList, "daily-analytics");
     } else if (adminTab === "dynamic-pricing") {
       fetchSafe(`/api/dynamic-pricing/dataset`, setPricingDataset, "pricing-dataset");
-      fetchSafe(`/api/dynamic-pricing/stats`, setPricingStats, "pricing-stats");
-      fetchSafe(`/api/dynamic-pricing/rules`, setPricingRules, "pricing-rules");
     }
   };
 
@@ -513,7 +452,7 @@ export default function AdminDashboard({ showAlert }) {
     }, 3000);
 
     return () => clearInterval(interval);
-  }, [adminTab, filterRange, filterStartDate, filterEndDate, filterSource, filterDest, filterBusType, selectedPredictionDate]);
+  }, [adminTab, filterRange, filterStartDate, filterEndDate, filterSource, filterDest, filterBusType]);
   const [editingBus, setEditingBus] = useState(null);
   const [newBusForm, setNewBusForm] = useState({
     name: "",
@@ -540,8 +479,51 @@ export default function AdminDashboard({ showAlert }) {
   const [cancelBusReason, setCancelBusReason] = useState("");
   const [cancelledTrips, setCancelledTrips] = useState([]);
   const [backendBookings, setBackendBookings] = useState([]);
+  const [dbReviews, setDbReviews] = useState([]);
+
+  const getMergedReviews = (bookingsSource = []) => {
+    const byBookingId = new Map();
+    const localDict = JSON.parse(localStorage.getItem("jt_trip_reviews") || "{}");
+    Object.keys(localDict).forEach((bookingId) => {
+      const rev = localDict[bookingId];
+      if (!rev) return;
+      const booking = bookingsSource.find((b) => b.bookingId === bookingId);
+      byBookingId.set(bookingId, {
+        bookingId,
+        ...rev,
+        passengerName: rev.passengerName || booking?.passengerName || "Passenger",
+        passengerMobile: rev.passengerMobile || booking?.registeredMobile || booking?.mobile || "N/A",
+        passengerEmail: rev.passengerEmail || booking?.passengerEmail || "N/A",
+        from: rev.from || booking?.from || "",
+        to: rev.to || booking?.to || "",
+        busName: rev.busName || booking?.busName || "",
+        timestamp: rev.timestamp || rev.date || booking?.date || "N/A"
+      });
+    });
+    (dbReviews || []).forEach((rev) => {
+      if (!rev || !rev.bookingId) return;
+      const booking = bookingsSource.find((b) => b.bookingId === rev.bookingId);
+      byBookingId.set(rev.bookingId, {
+        bookingId: rev.bookingId,
+        rating: rev.rating,
+        comment: rev.comment,
+        passengerName: rev.passengerName || booking?.passengerName || "Passenger",
+        passengerMobile: rev.passengerMobile || booking?.registeredMobile || booking?.mobile || "N/A",
+        passengerEmail: rev.passengerEmail || booking?.passengerEmail || "N/A",
+        from: rev.fromCity || booking?.from || "",
+        to: rev.toCity || booking?.to || "",
+        busName: rev.busName || booking?.busName || "",
+        timestamp: rev.submittedAt ? String(rev.submittedAt).replace("T", " ").slice(0, 16) : (rev.journeyDate || booking?.date || "N/A")
+      });
+    });
+    return Array.from(byBookingId.values());
+  };
 
   useEffect(() => {
+    axios.get("/api/reviews/all")
+      .then(res => setDbReviews(Array.isArray(res.data) ? res.data : []))
+      .catch(err => console.warn("Could not fetch trip reviews:", err));
+
     if (adminTab === "cancellations") {
       axios.get("/api/bookings/cancelled-trips")
         .then(res => {
@@ -972,22 +954,7 @@ export default function AdminDashboard({ showAlert }) {
       { id: 127, topic: "Boarding Point Change" }
     ];
 
-    const reviewsDict = JSON.parse(localStorage.getItem("jt_trip_reviews") || "{}");
-    const passengerReviews = Object.keys(reviewsDict).map((bookingId) => {
-      const rev = reviewsDict[bookingId];
-      const booking = allBookings.find(b => b.bookingId === bookingId);
-      return {
-        bookingId,
-        ...rev,
-        passengerName: rev.passengerName || booking?.passengerName || "Passenger",
-        passengerMobile: rev.passengerMobile || booking?.registeredMobile || booking?.mobile || "N/A",
-        passengerEmail: rev.passengerEmail || booking?.passengerEmail || "N/A",
-        from: rev.from || booking?.from || "",
-        to: rev.to || booking?.to || "",
-        busName: rev.busName || booking?.busName || "",
-        timestamp: rev.timestamp || rev.date || booking?.date || "N/A"
-      };
-    }).filter(rev => {
+    const passengerReviews = getMergedReviews(allBookings).filter(rev => {
       const phoneMatch = userPhone && userPhone !== "N/A" && rev.passengerMobile === userPhone;
       const emailMatch = userEmail && userEmail !== "N/A" && rev.passengerEmail && rev.passengerEmail.toLowerCase() === userEmail.toLowerCase();
       const bookingMatch = userBookings.some(b => b.bookingId === rev.bookingId);
@@ -1576,7 +1543,7 @@ export default function AdminDashboard({ showAlert }) {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Trip Reviews ({Object.keys(JSON.parse(localStorage.getItem("jt_trip_reviews") || "{}")).length})</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Trip Reviews ({getMergedReviews(globalBookings).length})</span>
             </button>
             <button
               type="button"
@@ -1656,6 +1623,19 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="3" y1="10" x2="21" y2="10"/>
               </svg>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Festival &amp; Events</span>
+            </button>
+            <button
+              type="button"
+              className={`jt-admin-nav-btn ${adminTab === "missed-demand" ? "active" : ""}`}
+              onClick={() => setAdminTab("missed-demand")}
+              style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "missed-demand" ? "#cf2e2e" : "#fff", color: adminTab === "missed-demand" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
+                <circle cx="11" cy="11" r="8"/>
+                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
+                <line x1="11" y1="8" x2="11" y2="14"/>
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Missed Demand</span>
             </button>
           </div>
         </div>
@@ -1786,26 +1766,6 @@ export default function AdminDashboard({ showAlert }) {
                       );
                     });
                   }
-                  if (dashboardSummary.alerts && dashboardSummary.alerts.length > 0) {
-                    return dashboardSummary.alerts.map((a, i) => {
-                      const isHigh = a.priorityLevel === "high";
-                      const isMed = a.priorityLevel === "medium";
-                      const bg = isHigh ? "#fef2f2" : (isMed ? "#fffbeb" : "#f0fdf4");
-                      const border = isHigh ? "#fca5a5" : (isMed ? "#fcd34d" : "#bbf7d0");
-                      const text = isHigh ? "#991b1b" : (isMed ? "#92400e" : "#166534");
-                      return (
-                        <div key={i} style={{ background: bg, border: `1.5px solid ${border}`, padding: "12px 16px", borderRadius: "12px", color: text }}>
-                          <div style={{ display: "flex", justifyContent: "space-between", fontSize: "0.75rem", fontWeight: "900", textTransform: "uppercase" }}>
-                            <span>{a.priority}</span>
-                            {a.demandIncrease > 0 && <span>+{a.demandIncrease}% Spike</span>}
-                          </div>
-                          <div style={{ fontSize: "0.85rem", fontWeight: "800", margin: "6px 0" }}>{a.route}</div>
-                          <div style={{ fontSize: "0.8rem", fontWeight: "600" }}>Recommendation: {a.recommendation}</div>
-                          <div style={{ fontSize: "0.72rem", opacity: 0.85, marginTop: "4px" }}>{a.explanation}</div>
-                        </div>
-                      );
-                    });
-                  }
                   return (
                     <div style={{ textAlign: "center", padding: "24px", color: "#64748b", fontSize: "0.82rem", background: "#f8fafc", borderRadius: "12px", border: "1px dashed #cbd5e1" }}>
                       <div style={{ fontSize: "1.5rem", marginBottom: "8px" }}>✅</div>
@@ -1814,50 +1774,6 @@ export default function AdminDashboard({ showAlert }) {
                     </div>
                   );
                 })()}
-              </div>
-            </div>
-          </div>
-
-          {/* Predictive Analytics Summary & Recommendation */}
-          <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", borderRadius: "16px", padding: "24px", marginBottom: "25px" }}>
-            <h4 style={{ margin: "0 0 12px 0", fontSize: "1.1rem", fontWeight: "900", color: "#581c87", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#581c87" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg>Predictive AI Operations Summary</h4>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-              <div>
-                <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>Highest Forecasted Demand Route</span>
-                <h5 style={{ fontSize: "1.2rem", fontWeight: "900", color: "#3b0764", margin: "6px 0 12px 0" }}>{dashboardSummary.highestDemandRoute}</h5>
-                
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", fontSize: "0.8rem" }}>
-                  <div>
-                    <span style={{ color: "#64748b" }}>Current Searches:</span>
-                    <strong style={{ display: "block", color: "#1e293b" }}>{dashboardSummary.totalBookingIntents}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: "#64748b" }}>Bookings:</span>
-                    <strong style={{ display: "block", color: "#1e293b" }}>{dashboardSummary.totalBookings || 0}</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: "#64748b" }}>Occupancy:</span>
-                    <strong style={{ display: "block", color: "#1e293b" }}>{dashboardSummary.avgOccupancy}%</strong>
-                  </div>
-                  <div>
-                    <span style={{ color: "#64748b" }}>Historical growth:</span>
-                    <strong style={{ display: "block", color: "#059669" }}>+35%</strong>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ borderLeft: "2.5px solid #e9d5ff", paddingLeft: "20px" }}>
-                <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>AI Recommendations</span>
-                <div style={{ background: "#ffffff", padding: "12px", borderRadius: "10px", border: "1px solid #e9d5ff", margin: "6px 0" }}>
-                  <div style={{ fontWeight: "900", color: "#581c87", fontSize: "0.9rem" }}>{dashboardSummary.currentRecommendation}</div>
-                  <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "4px" }}>{dashboardSummary.recommendationReason}</div>
-                </div>
-                <div style={{ display: "flex", gap: "15px", fontSize: "0.75rem" }}>
-                  <div>
-                    <span style={{ color: "#64748b" }}>Prediction Confidence:</span>
-                    <strong style={{ display: "block", color: "#581c87" }}>{dashboardSummary.recommendationConfidence}%</strong>
-                  </div>
-                </div>
               </div>
             </div>
           </div>
@@ -2588,21 +2504,7 @@ export default function AdminDashboard({ showAlert }) {
       })()}
 
       {adminTab === "reviews" && (() => {
-        const reviewsDict = JSON.parse(localStorage.getItem("jt_trip_reviews") || "{}");
-        const reviews = Object.keys(reviewsDict).map((bookingId) => {
-          const rev = reviewsDict[bookingId];
-          const booking = globalBookings.find(b => b.bookingId === bookingId);
-          return {
-            bookingId,
-            ...rev,
-            passengerName: rev.passengerName || booking?.passengerName || "Passenger",
-            passengerMobile: rev.passengerMobile || booking?.registeredMobile || booking?.mobile || "N/A",
-            from: rev.from || booking?.from || "",
-            to: rev.to || booking?.to || "",
-            busName: rev.busName || booking?.busName || "",
-            timestamp: rev.timestamp || rev.date || booking?.date || "N/A"
-          };
-        }).reverse();
+        const reviews = getMergedReviews(globalBookings).reverse();
 
         return (
           <div>
@@ -3992,6 +3894,17 @@ export default function AdminDashboard({ showAlert }) {
         />
       )}
 
+      {adminTab === "missed-demand" && (
+        <MissedDemandPanel
+          showAlert={showAlert}
+          onFleetChanged={() => {
+            fetchFleetData(occupancyDate);
+            fetchFleetAlerts(mlRouteFilter, Math.min(30, mlHorizonDays), mlStartDate);
+            fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
+          }}
+        />
+      )}
+
       {adminTab === "dynamic-pricing" && (
         <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px", animation: "fadeIn 0.3s ease-in-out" }}>
           <div>
@@ -4126,65 +4039,14 @@ export default function AdminDashboard({ showAlert }) {
                   </div>
                 </div>
 
-                {/* Pricing Rule Manager (Admin Configurable) */}
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", marginBottom: "24px" }}>
-                  <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                    <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cf2e2e" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"></path></svg>
-                      Configurable Rules Manager
-                    </h4>
-                    <div style={{ display: "flex", flexDirection: "column", gap: "12px", maxHeight: "400px", overflowY: "auto" }}>
-                      {pricingRules.map((rule, idx) => (
-                        <div key={idx} style={{ display: "flex", alignItems: "center", justifyContent: "space-between", padding: "10px", background: "#f8fafc", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                          <div style={{ display: "flex", flexDirection: "column" }}>
-                            <span style={{ fontSize: "0.82rem", fontWeight: "700", color: "#1e293b" }}>{rule.ruleName}</span>
-                            <span style={{ fontSize: "0.7rem", color: "#64748b" }}>Admin Configurable Option</span>
-                          </div>
-                          <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
-                            <input 
-                              type="number" 
-                              value={rule.percentage} 
-                              onChange={(e) => {
-                                const val = parseFloat(e.target.value) || 0;
-                                const updated = [...pricingRules];
-                                updated[idx].percentage = val;
-                                setPricingRules(updated);
-                              }}
-                              style={{ width: "60px", padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.8rem", textAlign: "center" }}
-                            />
-                            <span style={{ fontSize: "0.8rem", fontWeight: "700" }}>%</span>
-                            <input 
-                              type="checkbox" 
-                              checked={rule.active} 
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                const updated = [...pricingRules];
-                                updated[idx].active = checked;
-                                setPricingRules(updated);
-                              }}
-                              style={{ width: "16px", height: "16px", cursor: "pointer" }}
-                            />
-                            <button 
-                              onClick={async () => {
-                                try {
-                                  await axios.post("/api/dynamic-pricing/rules", rule);
-                                  alert(`Successfully saved Pricing Rule: ${rule.ruleName}`);
-                                } catch (err) {
-                                  console.error(err);
-                                  alert("Failed to save pricing rule.");
-                                }
-                              }}
-                              style={{ background: "#cf2e2e", color: "#fff", border: "none", padding: "4px 8px", borderRadius: "6px", fontSize: "0.75rem", fontWeight: "700", cursor: "pointer" }}
-                            >
-                              Save
-                            </button>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
+                {/* Feature 5: Route-Wise Price Limits & Auto Rules */}
+                <RoutePricingRulesPanel showAlert={showAlert} />
 
-                  {/* Dynamic Pricing Simulator (Admin UI) */}
+                {/* Feature 6: Manual Price Lock & Change History */}
+                <PriceLockAndHistoryPanel buses={buses} showAlert={showAlert} />
+
+                {/* Dynamic Pricing Simulator (Admin UI) */}
+                <div style={{ marginBottom: "24px" }}>
                   <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
                     <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>
                       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cf2e2e" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="14" x2="23" y2="14"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="14" x2="4" y2="14"></line></svg>
@@ -4341,8 +4203,6 @@ export default function AdminDashboard({ showAlert }) {
       {adminTab === "predictive-analytics" && (() => {
         // Defensive guards — ensure arrays even if API returned null/object
         const safeDaily = Array.isArray(dailyAnalyticsList) ? dailyAnalyticsList : [];
-        const safePH    = Array.isArray(predictionHistory)  ? predictionHistory  : [];
-        const safeRoutes = Array.isArray(analyticsRoutes)   ? analyticsRoutes    : [];
 
         const filteredDaily = safeDaily.filter(row => {
           if (!row || !row.route) return false;
@@ -4353,27 +4213,18 @@ export default function AdminDashboard({ showAlert }) {
           return true;
         });
 
-        const records = filteredDaily.length;
-        const isReady = records >= 7;
-        const selectedPH = safePH.find(ph => ph.predictionDate === selectedPredictionDate) || safePH[0];
-        const currentConfidence = selectedPH?.confidenceScore || 35;
-
-        // 1. CURRENT DEMAND ANALYSIS calculation (centralized from analyticsKpis)
+        // Current Demand Analysis & Funnel Telemetry (from analyticsKpis)
         const totalIntents = analyticsKpis.totalIntents || 0;
         const busViewsVal = analyticsKpis.busViews || 0;
         const seatSelectionsVal = analyticsKpis.seatSelections || 0;
         const successfulBookingsVal = analyticsKpis.successfulBookings || 0;
         const failedBookingsVal = analyticsKpis.failedBookings || 0;
-        const abandonedBookingsVal = analyticsKpis.abandonedBookings || 0;
         const passengerCountVal = analyticsKpis.totalPassengers || 0;
-        const bookingCountVal = analyticsKpis.successfulBookings || 0;
-        const seatsBookedVal = analyticsKpis.totalPassengers || 0;
         const revenueVal = analyticsKpis.revenue || 0.0;
-        const totalSeatsAvailableVal = analyticsKpis.totalSeats || 0;
         const avgOccupancyVal = analyticsKpis.avgOccupancy || 0;
         const conversionRateVal = analyticsKpis.intentConversion || 0.0;
 
-        // Group daily trends by date
+        // Group daily website trends by date for LiveActivityTrendsSection
         const dateGroup = filteredDaily.reduce((acc, row) => {
           const d = row.date;
           if (!acc[d]) {
@@ -4389,85 +4240,6 @@ export default function AdminDashboard({ showAlert }) {
         }, {});
         const dailyAggregatedList = Object.values(dateGroup).sort((a, b) => a.date.localeCompare(b.date));
 
-        // Group Prediction Trends by date
-        const predDateGroup = safePH.reduce((acc, row) => {
-          const d = row.predictionDate;
-          if (!acc[d]) {
-            acc[d] = { date: d, predicted: 0, actual: 0 };
-          }
-          acc[d].predicted += (row.predictedPassengers || 0);
-          acc[d].actual += (row.actualPassengers || 0);
-          return acc;
-        }, {});
-        const predAggregatedList = Object.values(predDateGroup).sort((a, b) => a.date.localeCompare(b.date));
-
-        const yesterdayData = dailyAggregatedList[dailyAggregatedList.length - 2] || { passengers: 10, revenue: 8000, occupancySum: 50, occupancyCount: 1 };
-        const last7DaysData = dailyAggregatedList.slice(-7).reduce((acc, d) => {
-          acc.passengers += d.passengers;
-          acc.revenue += d.revenue;
-          return acc;
-        }, { passengers: 0, revenue: 0 });
-        const last30DaysData = dailyAggregatedList.slice(-30).reduce((acc, d) => {
-          acc.passengers += d.passengers;
-          acc.revenue += d.revenue;
-          return acc;
-        }, { passengers: 0, revenue: 0 });
-
-        const histGrowth = analyticsKpis.historicalGrowth !== undefined ? analyticsKpis.historicalGrowth : 73;
-        const revenueGrowth = analyticsKpis.revenueGrowth !== undefined ? analyticsKpis.revenueGrowth : 44;
-        const occupancyGrowth = analyticsKpis.occupancyGrowth !== undefined ? analyticsKpis.occupancyGrowth : 15;
-
-        const normalDemand = analyticsKpis.normalDemand !== undefined ? analyticsKpis.normalDemand : 150;
-        const festivalDemand = analyticsKpis.festivalDemand !== undefined ? analyticsKpis.festivalDemand : 380;
-        const festivalIncrease = analyticsKpis.festivalIncrease !== undefined ? analyticsKpis.festivalIncrease : 153;
-        const festivalRecommendation = analyticsKpis.festivalRecommendation || "Add 6 buses.";
-
-        const friDemand = analyticsKpis.friDemand !== undefined ? analyticsKpis.friDemand : (Math.round(avgOccupancyVal * 1.8) || 68);
-        const satDemand = analyticsKpis.satDemand !== undefined ? analyticsKpis.satDemand : (Math.round(avgOccupancyVal * 2.1) || 75);
-        const sunDemand = analyticsKpis.sunDemand !== undefined ? analyticsKpis.sunDemand : (Math.round(avgOccupancyVal * 2.3) || 82);
-        const weekendGrowth = analyticsKpis.weekendGrowth !== undefined ? analyticsKpis.weekendGrowth : 35;
-
-        const currentCapacity = analyticsKpis.currentCapacity !== undefined ? analyticsKpis.currentCapacity : 144;
-        const currentBuses = Math.ceil(currentCapacity / 36);
-
-        const tomorrowPredictionVal = analyticsKpis.tomorrowPrediction !== undefined ? analyticsKpis.tomorrowPrediction : ((records > 0 && selectedPH) ? selectedPH.predictedPassengers : 0);
-        const next3DaysPredictionVal = analyticsKpis.next3DaysPrediction !== undefined ? analyticsKpis.next3DaysPrediction : Math.round(tomorrowPredictionVal * 2.8);
-        const weekendPredictionVal = analyticsKpis.weekendPrediction !== undefined ? analyticsKpis.weekendPrediction : Math.round(tomorrowPredictionVal * 1.3);
-        const festivalPredictionVal = analyticsKpis.festivalPrediction !== undefined ? analyticsKpis.festivalPrediction : Math.round(tomorrowPredictionVal * 1.5);
-        const next7DaysPredictionVal = analyticsKpis.next7DaysPrediction !== undefined ? analyticsKpis.next7DaysPrediction : Math.round(tomorrowPredictionVal * 6.5);
-
-        const predictedDemandVal = tomorrowPredictionVal;
-        const requiredCapacity = predictedDemandVal > 0 ? Math.ceil(predictedDemandVal / 36) * 36 : 0;
-        const addCapacityReq = Math.max(0, requiredCapacity - currentCapacity);
-        const busesRequired = Math.ceil(addCapacityReq / 36);
-
-        const sleeperBusesRec = analyticsKpis.sleeperBusesRec !== undefined ? analyticsKpis.sleeperBusesRec : Math.max(0, Math.round(busesRequired * 0.7));
-        const acSleeperBusesRec = analyticsKpis.acSleeperBusesRec !== undefined ? analyticsKpis.acSleeperBusesRec : Math.max(0, busesRequired - sleeperBusesRec);
-
-        const currentReco = records > 0 ? (busesRequired > 0 ? "Increase fleet capacity immediately." : "Maintain current fleet.") : "No recommendation available";
-        const currentReason = records > 0 ? `Demand increased by:\n- ${weekendGrowth}% during weekends.\n- ${festivalIncrease}% during festivals.\n- ${histGrowth}% during the last month.` : "Insufficient passenger-generated data available";
-
-        const routePopularityList = safeRoutes.map((r, i) => {
-          const conversion = r.bookingAttempts > 0 ? Math.round((r.successfulBookings / r.bookingAttempts) * 100) : 50;
-          const passengers = Math.round(r.successfulBookings * 1.25);
-          const demandLevel = conversion > 65 ? "HIGH" : (conversion > 40 ? "MEDIUM" : "LOW");
-          const recommendation = conversion > 65 ? "Increase Fleet Capacity." : "Maintain current fleet.";
-          const priorityLevel = conversion > 65 ? "HIGH" : "MEDIUM";
-          return {
-            rank: i + 1,
-            route: r.route,
-            searches: r.bookingAttempts,
-            passengers: passengers,
-            bookings: r.successfulBookings,
-            revenue: r.revenue,
-            occupancy: r.occupancy,
-            conversion: conversion,
-            demandLevel: demandLevel,
-            recommendation: recommendation,
-            priorityLevel: priorityLevel
-          };
-        });
-
         const todaySearches = analyticsKpis.totalIntents || 0;
         const seatSelection = analyticsKpis.seatSelections || 0;
         const successfulBookings = analyticsKpis.successfulBookings || 0;
@@ -4480,40 +4252,6 @@ export default function AdminDashboard({ showAlert }) {
         const cancellationRate = successfulBookings > 0 ? Math.round((cancelledTickets / successfulBookings) * 100) : 0;
         const paymentTimeoutRate = seatSelection > 0 ? Math.round((paymentTimeout / seatSelection) * 100) : 0;
         const abandonmentRate = todaySearches > 0 ? Math.round((abandonedJourneys / todaySearches) * 100) : 0;
-
-        // Self-Learning & Model Evolution calculations
-        const completedPH = safePH.filter(ph => new Date(ph.predictionDate) <= new Date("2026-07-14"));
-        const accuracyLast7 = completedPH.slice(-7).length > 0 ? Math.round(completedPH.slice(-7).reduce((sum, ph) => sum + (ph.predictionAccuracy || 0), 0) / completedPH.slice(-7).length) : 0;
-        const accuracyLast15 = completedPH.slice(-15).length > 0 ? Math.round(completedPH.slice(-15).reduce((sum, ph) => sum + (ph.predictionAccuracy || 0), 0) / completedPH.slice(-15).length) : 0;
-        const accuracyLast30 = completedPH.slice(-30).length > 0 ? Math.round(completedPH.slice(-30).reduce((sum, ph) => sum + (ph.predictionAccuracy || 0), 0) / completedPH.slice(-30).length) : 0;
-        const currentAccuracyVal = selectedPH ? selectedPH.predictionAccuracy : (completedPH[0]?.predictionAccuracy || 0);
-
-        const recordsCollected = records;
-        let confidenceScoreGrowthText = "15% Confidence";
-        if (recordsCollected >= 30) confidenceScoreGrowthText = "97% Confidence";
-        else if (recordsCollected >= 7) confidenceScoreGrowthText = "92% Confidence";
-        else if (recordsCollected >= 5) confidenceScoreGrowthText = "68% Confidence";
-        else if (recordsCollected >= 2) confidenceScoreGrowthText = "35% Confidence";
-
-        const currentConfidenceScoreVal = selectedPH ? selectedPH.confidenceScore : 35;
-
-        // Dynamic passenger demand growth rates
-        const searches7d = dailyAggregatedList.slice(-7).reduce((sum, d) => sum + d.intents, 0);
-        const searches30d = dailyAggregatedList.slice(-30).reduce((sum, d) => sum + d.intents, 0);
-        const searchesGrowthPct = searches30d > 0 ? Math.round((searches7d / searches30d) * 100) : 0;
-
-        const bookings7d = dailyAggregatedList.slice(-7).reduce((sum, d) => sum + d.bookings, 0);
-        const bookings30d = dailyAggregatedList.slice(-30).reduce((sum, d) => sum + d.bookings, 0);
-        const bookingsGrowthPct = bookings30d > 0 ? Math.round((bookings7d / bookings30d) * 100) : 0;
-
-        const rev7d = dailyAggregatedList.slice(-7).reduce((sum, d) => sum + d.revenue, 0);
-        const rev30d = dailyAggregatedList.slice(-30).reduce((sum, d) => sum + d.revenue, 0);
-        const revGrowthPct = rev30d > 0 ? Math.round((rev7d / rev30d) * 100) : 0;
-
-        // Fleet management projections
-        const lastMonthProjectedDemand = Math.round(predictedDemandVal * 0.75);
-        const lastWeekProjectedDemand = Math.round(predictedDemandVal * 0.9);
-        const todayProjectedDemand = predictedDemandVal;
 
         return (
           <div style={{ animation: "fadeIn 0.3s ease-in-out" }}>
@@ -4529,20 +4267,8 @@ export default function AdminDashboard({ showAlert }) {
               <div>
                 <h3 style={{ margin: 0, fontSize: "1.4rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline><polyline points="17 6 23 6 23 12"></polyline></svg>Predictive Analytics Dashboard</h3>
                 <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.82rem", fontWeight: "500" }}>
-                  AI-driven passenger forecasting, route performance analysis, and operational recommendations.
+                  AI-driven passenger demand forecasting, fleet action alerts, and live website funnel telemetry.
                 </p>
-              </div>
-              
-              <div style={{ display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap" }}>
-                <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "#f8fafc", padding: "8px 14px", borderRadius: "12px", border: "1.5px solid #e2e8f0" }}>
-                  <span style={{ fontSize: "0.82rem", fontWeight: "700", color: "#475569" }}>Forecast Date:</span>
-                  <input 
-                    type="date" 
-                    value={selectedPredictionDate} 
-                    onChange={(e) => setSelectedPredictionDate(e.target.value)} 
-                    style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600", color: "#1e293b", outline: "none" }} 
-                  />
-                </div>
               </div>
             </div>
 
@@ -4887,104 +4613,7 @@ export default function AdminDashboard({ showAlert }) {
               );
             })()}
 
-            {/* AI operations summary */}
-            <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", borderRadius: "16px", padding: "24px", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1.15rem", fontWeight: "900", color: "#581c87", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#581c87" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M12 3v1m0 16v1m9-9h-1M4 12H3m15.364-6.364l-.707.707M6.343 17.657l-.707.707m0-12.728l.707.707m11.314 11.314l.707.707M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/></svg>Premium AI Operations Summary</h4>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
-                <div>
-                  <div style={{ fontSize: "0.75rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>Highest Demand Route</div>
-                  <div style={{ fontSize: "1.25rem", fontWeight: "900", color: "#1e1b4b", margin: "6px 0" }}>{dashboardSummary.highestDemandRoute}</div>
-                  
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", marginTop: "12px", fontSize: "0.8rem" }}>
-                    <div><span style={{ color: "#64748b" }}>Current Searches:</span> <strong style={{ display: "block" }}>{totalIntents}</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Bookings:</span> <strong style={{ display: "block" }}>{successfulBookingsVal}</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Revenue:</span> <strong style={{ display: "block" }}>₹{revenueVal.toLocaleString()}</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Occupancy:</span> <strong style={{ display: "block" }}>{avgOccupancyVal}%</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Historical Growth:</span> <strong style={{ display: "block", color: "#059669" }}>+{histGrowth}%</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Festival Growth:</span> <strong style={{ display: "block", color: "#059669" }}>+{festivalIncrease}%</strong></div>
-                    <div><span style={{ color: "#64748b" }}>Predicted Passengers:</span> <strong style={{ display: "block" }}>{predictedDemandVal}</strong></div>
-                  </div>
-                </div>
-                <div style={{ borderLeft: "2px solid #e9d5ff", paddingLeft: "24px" }}>
-                  <div style={{ fontSize: "0.75rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>AI Capacity Recommendation</div>
-                  <div style={{ background: "#ffffff", padding: "14px", borderRadius: "12px", border: "1px solid #e9d5ff", margin: "8px 0" }}>
-                    <div style={{ fontWeight: "900", color: "#581c87", fontSize: "1rem" }}>{currentReco}</div>
-                    <div style={{ fontSize: "0.75rem", color: "#475569", marginTop: "6px", whiteSpace: "pre-line" }}>Reason: {currentReason}</div>
-                  </div>
-                  <div style={{ display: "flex", gap: "16px", fontSize: "0.75rem" }}>
-                    <div>
-                      <span style={{ color: "#64748b" }}>Prediction Confidence:</span>
-                      <strong style={{ display: "block", color: "#581c87" }}>{selectedPH ? selectedPH.predictionAccuracy : 94}%</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Multi-Period Demand Forecasting */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>Multi-Period Demand Forecasting</h4>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px", marginBottom: "20px" }}>
-                <div style={{ background: "#faf5ff", padding: "16px", borderRadius: "12px", border: "1px solid #d8b4fe" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#6b21a8", fontWeight: "700", textTransform: "uppercase" }}>Tomorrow Prediction</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#3b0764", display: "block" }}>{tomorrowPredictionVal} Passengers</span>
-                  <span style={{ fontSize: "0.68rem", color: "#6b21a8", display: "block", marginTop: "4px" }}>Confidence: {selectedPH ? selectedPH.predictionAccuracy : 94}%</span>
-                  <span style={{ fontSize: "0.68rem", color: "#581c87", display: "block", fontWeight: "700" }}>Rec: {busesRequired > 0 ? `Add ${Math.ceil(busesRequired * 0.4)} Sleeper buses.` : "Maintain current fleet."}</span>
-                </div>
-                <div style={{ background: "#faf5ff", padding: "16px", borderRadius: "12px", border: "1px solid #d8b4fe" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#6b21a8", fontWeight: "700", textTransform: "uppercase" }}>Next 3 Days Prediction</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#3b0764", display: "block" }}>{next3DaysPredictionVal} Passengers</span>
-                  <span style={{ fontSize: "0.68rem", color: "#6b21a8", display: "block", marginTop: "4px" }}>Confidence: {selectedPH ? selectedPH.predictionAccuracy : 94}%</span>
-                  <span style={{ fontSize: "0.68rem", color: "#581c87", display: "block", fontWeight: "700" }}>Rec: {busesRequired > 0 ? `Add ${Math.ceil(busesRequired * 0.7)} Sleeper buses.` : "Maintain current fleet."}</span>
-                </div>
-                <div style={{ background: "#faf5ff", padding: "16px", borderRadius: "12px", border: "1px solid #d8b4fe" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#6b21a8", fontWeight: "700", textTransform: "uppercase" }}>Weekend Prediction</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#3b0764", display: "block" }}>{weekendPredictionVal} Passengers</span>
-                  <span style={{ fontSize: "0.68rem", color: "#6b21a8", display: "block", marginTop: "4px" }}>Confidence: {selectedPH ? selectedPH.predictionAccuracy : 94}%</span>
-                  <span style={{ fontSize: "0.68rem", color: "#581c87", display: "block", fontWeight: "700" }}>Rec: Increase Sleeper buses.</span>
-                </div>
-                <div style={{ background: "#faf5ff", padding: "16px", borderRadius: "12px", border: "1px solid #d8b4fe" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#6b21a8", fontWeight: "700", textTransform: "uppercase" }}>Festival Prediction</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#3b0764", display: "block" }}>{festivalPredictionVal} Passengers</span>
-                  <span style={{ fontSize: "0.68rem", color: "#6b21a8", display: "block", marginTop: "4px" }}>Confidence: {selectedPH ? selectedPH.predictionAccuracy : 94}%</span>
-                  <span style={{ fontSize: "0.68rem", color: "#581c87", display: "block", fontWeight: "700" }}>Rec: Add AC Sleeper buses.</span>
-                </div>
-                <div style={{ background: "#faf5ff", padding: "16px", borderRadius: "12px", border: "1px solid #d8b4fe" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#6b21a8", fontWeight: "700", textTransform: "uppercase" }}>Next 7 Days Prediction</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#3b0764", display: "block" }}>{next7DaysPredictionVal} Passengers</span>
-                  <span style={{ fontSize: "0.68rem", color: "#6b21a8", display: "block", marginTop: "4px" }}>Confidence: {selectedPH ? selectedPH.predictionAccuracy : 94}%</span>
-                  <span style={{ fontSize: "0.68rem", color: "#581c87", display: "block", fontWeight: "700" }}>Rec: Deploy additional Sleeper buses.</span>
-                </div>
-              </div>
-
-              {/* Explainable analytics card */}
-              <div style={{ background: "#f8fafc", padding: "20px", borderRadius: "12px", border: "1.5px solid #e2e8f0" }}>
-                <h5 style={{ margin: "0 0 10px 0", fontSize: "0.85rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>Why? (Explainable Forecasting Analytics)</h5>
-                <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-                  <div>
-                    <ul style={{ margin: 0, paddingLeft: "20px", fontSize: "0.8rem", color: "#475569", lineHeight: "1.6", fontWeight: "600" }}>
-                      <li>Historical Bookings increased: <strong style={{ color: "#1e293b" }}>{records > 0 ? "45%" : "0%"}</strong></li>
-                      <li>Passenger Searches increased: <strong style={{ color: "#1e293b" }}>{records > 0 ? "50%" : "0%"}</strong></li>
-                      <li>Weekend Demand increased: <strong style={{ color: "#1e293b" }}>{records > 0 ? `${weekendGrowth}%` : "0%"}</strong></li>
-                      <li>Occupancy increased: <strong style={{ color: "#1e293b" }}>{records > 0 ? `${avgOccupancyVal}%` : "0%"}</strong></li>
-                      <li>Revenue increased: <strong style={{ color: "#1e293b" }}>{records > 0 ? "35%" : "0%"}</strong></li>
-                      <li>Historical Growth: <strong style={{ color: "#1e293b" }}>{records > 0 ? `${histGrowth}%` : "0%"}</strong></li>
-                    </ul>
-                  </div>
-                  <div style={{ borderLeft: "2.5px solid #cbd5e1", paddingLeft: "20px" }}>
-                    <span style={{ display: "block", fontSize: "0.72rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase" }}>AI Conclusion</span>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#334155", fontWeight: "700", lineHeight: "1.5" }}>
-                      {records > 0 ? "Demand is continuously increasing for this route during weekends. Additional fleet capacity is recommended to avoid seat shortages." : "Waiting for passenger activity to establish demand trends."}
-                    </p>
-                    <div style={{ marginTop: "10px", fontSize: "0.75rem" }}>
-                      <span style={{ color: "#64748b" }}>Priority:</span> <strong style={{ color: busesRequired > 0 ? "#dc2626" : "#475569", fontWeight: "900" }}>{busesRequired > 0 ? "HIGH" : "LOW"}</strong>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Current demand analysis */}
+            {/* Current demand analysis (Live Telemetry) */}
             <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
               <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>Current Demand Analysis</h4>
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px" }}>
@@ -5087,455 +4716,10 @@ export default function AdminDashboard({ showAlert }) {
                   </div>
                 </div>
               </div>
-
-              {/* Behavior AI Alerts */}
-              <div style={{ borderTop: "1.5px solid #e2e8f0", paddingTop: "16px" }}>
-                <h5 style={{ margin: "0 0 12px 0", fontSize: "0.85rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>Behavior AI Alerts</h5>
-                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                  {abandonmentRate > 10 && (
-                    <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", padding: "12px", borderRadius: "10px", color: "#991b1b", fontSize: "0.8rem" }}>
-                      <strong style={{ display: "block", fontSize: "0.85rem" }}>🚨 HIGH PRIORITY: Booking Abandonment Warning</strong>
-                      Passengers are abandoning their bookings frequently. <br/>
-                      <strong>Reason:</strong> Payment timeout rate is currently {paymentTimeoutRate}%. <br/>
-                      <strong>Recommendation:</strong> Review the checkout flow and payment gateway logs.
-                    </div>
-                  )}
-                  {predictedDemandVal > 200 && (
-                    <div style={{ background: "#fef2f2", border: "1px solid #fca5a5", padding: "12px", borderRadius: "10px", color: "#991b1b", fontSize: "0.8rem" }}>
-                      <strong style={{ display: "block", fontSize: "0.85rem" }}>🚨 HIGH PRIORITY: High Demand Route Alert</strong>
-                      Demand is increasing rapidly for: {dashboardSummary.highestDemandRoute}. <br/>
-                      <strong>Recommendation:</strong> Increase fleet capacity to accommodate passenger spikes.
-                    </div>
-                  )}
-                  {searchConversionRate > 50 && (
-                    <div style={{ background: "#fffbeb", border: "1px solid #fcd34d", padding: "12px", borderRadius: "10px", color: "#92400e", fontSize: "0.8rem" }}>
-                      <strong style={{ display: "block", fontSize: "0.85rem" }}>⚠️ MEDIUM PRIORITY: Weekend Demand Surge Alert</strong>
-                      Weekend passenger searches are increasing. <br/>
-                      <strong>Recommendation:</strong> Deploy additional AC Sleeper buses for weekend schedules.
-                    </div>
-                  )}
-                  <div style={{ background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "12px", borderRadius: "10px", color: "#166534", fontSize: "0.8rem" }}>
-                    <strong style={{ display: "block", fontSize: "0.85rem" }}>✓ LOW PRIORITY: Base Demand System Log</strong>
-                    Passenger demand remains stable. <br/>
-                    <strong>Recommendation:</strong> Maintain current operational fleet schedules.
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Fleet capacity analysis */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="1" y="3" width="22" height="13" rx="2" ry="2"></rect><path d="M7 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"></path><path d="M17 21a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"></path></svg>Detailed Fleet Capacity Recommendations</h4>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "20px" }}>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Current Capacity</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#0f172a" }}>{currentCapacity} Seats ({currentBuses} Buses)</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Predicted Demand</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#cf2e2e" }}>{predictedDemandVal} Passengers</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Required Capacity</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#059669" }}>{requiredCapacity} Seats</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Additional Capacity Required</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#d97706" }}>{addCapacityReq} Seats</span>
-                </div>
-              </div>
-
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px", background: "#f8fafc", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "16px" }}>
-                <div>
-                  <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Recommended Bus Types</span>
-                  <div style={{ fontSize: "0.9rem", fontWeight: "800", color: "#1e293b", marginTop: "6px" }}>
-                    <ul style={{ margin: 0, paddingLeft: "20px", lineHeight: "1.6" }}>
-                      <li>{sleeperBusesRec} Sleeper Buses</li>
-                      <li>{acSleeperBusesRec} AC Sleeper Buses</li>
-                    </ul>
-                  </div>
-                </div>
-                <div>
-                  <div style={{ display: "flex", gap: "20px", fontSize: "0.8rem", marginBottom: "10px" }}>
-                    <div>
-                      <span style={{ color: "#64748b", display: "block" }}>Priority Level</span>
-                      <strong style={{ color: busesRequired > 0 ? "#dc2626" : "#1e293b", fontWeight: "900" }}>{busesRequired > 0 ? "HIGH" : "LOW"}</strong>
-                    </div>
-                    <div>
-                      <span style={{ color: "#64748b", display: "block" }}>Confidence Score</span>
-                      <strong style={{ color: "#059669", fontWeight: "900" }}>{selectedPH ? selectedPH.predictionAccuracy : 96}%</strong>
-                    </div>
-                  </div>
-                  <div>
-                    <span style={{ color: "#64748b", fontSize: "0.75rem" }}>AI Recommendation Reason</span>
-                    <p style={{ margin: "4px 0 0 0", fontSize: "0.78rem", color: "#475569", whiteSpace: "pre-line", fontWeight: "600", lineHeight: "1.4" }}>
-                      {currentReason}
-                    </p>
-                  </div>
-                </div>
-              </div>
-
-              <div style={{ background: busesRequired > 0 ? "#fef2f2" : "#f0fdf4", border: `1.5px solid ${busesRequired > 0 ? "#fca5a5" : "#bbf7d0"}`, padding: "16px", borderRadius: "12px", color: busesRequired > 0 ? "#991b1b" : "#166534", fontWeight: "800", fontSize: "0.9rem" }}>
-                RECOMMENDATION: {currentReco}
-              </div>
-            </div>
-
-            {/* Historical analytics */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg>Historical Analytics & Growth</h4>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "20px" }}>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Yesterday's Demand</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#0f172a" }}>{yesterdayData.passengers} Passengers</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Last 7 Days</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#0f172a" }}>{last7DaysData.passengers} Passengers</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Last 30 Days</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#0f172a" }}>{last30DaysData.passengers} Passengers</span>
-                </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Last Year's Demand</span>
-                  <span style={{ fontSize: "1.2rem", fontWeight: "800", color: "#0f172a" }}>150 Passengers</span>
-                </div>
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "16px" }}>
-                <div style={{ border: "1px solid #e2e8f0", padding: "12px", borderRadius: "8px", textAlign: "center" }}>
-                  <span style={{ fontSize: "0.72rem", color: "#64748b", fontWeight: "700" }}>Historical Growth</span>
-                  <div style={{ fontSize: "1.2rem", fontWeight: "900", color: "#059669" }}>+{histGrowth}%</div>
-                </div>
-                <div style={{ border: "1px solid #e2e8f0", padding: "12px", borderRadius: "8px", textAlign: "center" }}>
-                  <span style={{ fontSize: "0.72rem", color: "#64748b", fontWeight: "700" }}>Revenue Growth</span>
-                  <div style={{ fontSize: "1.2rem", fontWeight: "900", color: "#059669" }}>+{revenueGrowth}%</div>
-                </div>
-                <div style={{ border: "1px solid #e2e8f0", padding: "12px", borderRadius: "8px", textAlign: "center" }}>
-                  <span style={{ fontSize: "0.72rem", color: "#64748b", fontWeight: "700" }}>Occupancy Growth</span>
-                  <div style={{ fontSize: "1.2rem", fontWeight: "900", color: "#059669" }}>+{occupancyGrowth}%</div>
-                </div>
-              </div>
-            </div>
-
-            {/* Self-Learning & Model Evolution Analytics */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="15" x2="23" y2="15"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="15" x2="4" y2="15"></line></svg>Self-Learning & Model Evolution Analytics</h4>
-              {records < 7 ? (
-                <div style={{ background: "#f8fafc", padding: "24px", borderRadius: "12px", border: "1.5px solid #cbd5e1", textAlign: "center" }}>
-                  <span style={{ display: "block", fontSize: "0.85rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase", marginBottom: "8px" }}>Prediction Status</span>
-                  <div style={{ fontSize: "1.1rem", fontWeight: "800", color: "#6b21a8", marginBottom: "12px" }}>Collecting passenger-generated data.</div>
-                  <div style={{ fontSize: "0.88rem", fontWeight: "700", color: "#475569", marginBottom: "12px" }}>Historical Records: {records} of 7 Days collected.</div>
-                  <div style={{ fontSize: "0.88rem", fontWeight: "700", color: "#dc2626", marginBottom: "6px" }}>Recommendation: No recommendation available.</div>
-                  <div style={{ fontSize: "0.8rem", color: "#475569" }}><strong>Reason:</strong> Insufficient historical passenger-generated data available.</div>
-                </div>
-              ) : (
-                <>
-                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(280px, 1fr))", gap: "20px", marginBottom: "20px" }}>
-                    {/* Panel 1: Prediction Improvement Analysis */}
-                    <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                      <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase", marginBottom: "10px" }}>Prediction Performance Evolution</span>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.8rem" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last 7 Days Accuracy:</span> <strong>{accuracyLast7}%</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last 15 Days Accuracy:</span> <strong>{accuracyLast15}%</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last 30 Days Accuracy:</span> <strong>{accuracyLast30}%</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #cbd5e1", paddingTop: "6px" }}><span style={{ fontWeight: "700" }}>Current Prediction Accuracy:</span> <strong style={{ color: "#059669" }}>{currentAccuracyVal}%</strong></div>
-                      </div>
-                      <div style={{ marginTop: "12px", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "8px", borderRadius: "8px", fontSize: "0.72rem", color: "#166534", fontWeight: "700" }}>
-                        <strong>AI Conclusion:</strong> Prediction accuracy is improving as more passenger-generated historical data becomes available. <br/>
-                        <strong>Rec:</strong> Continue monitoring passenger behaviour trends.
-                      </div>
-                    </div>
-
-                    {/* Panel 2: Model Confidence Improvement */}
-                    <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                      <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase", marginBottom: "10px" }}>Confidence Score Growth</span>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.8rem" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Historical Records Collected:</span> <strong>{recordsCollected} Days</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Confidence Score Growth:</span> <strong>{confidenceScoreGrowthText}</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #cbd5e1", paddingTop: "6px" }}><span style={{ fontWeight: "700" }}>Current Confidence Score:</span> <strong style={{ color: "#2563eb" }}>{currentConfidenceScoreVal}%</strong></div>
-                      </div>
-                      <div style={{ marginTop: "12px", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "8px", borderRadius: "8px", fontSize: "0.72rem", color: "#166534", fontWeight: "700" }}>
-                        <strong>AI Conclusion:</strong> Prediction confidence has improved because sufficient passenger historical records are available.
-                      </div>
-                    </div>
-
-                    {/* Panel 3: Passenger Demand Growth Analysis */}
-                    <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                      <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase", marginBottom: "10px" }}>Passenger Demand Growth</span>
-                      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px", fontSize: "0.72rem" }}>
-                        <div style={{ borderRight: "1px solid #cbd5e1", paddingRight: "10px" }}>
-                          <strong style={{ display: "block", color: "#6b21a8", marginBottom: "4px" }}>LAST 7 DAYS</strong>
-                          <div>Searches: <strong>+{searchesGrowthPct}%</strong></div>
-                          <div>Bookings: <strong>+{bookingsGrowthPct}%</strong></div>
-                          <div>Revenue: <strong>+{revGrowthPct}%</strong></div>
-                          <div>Occupancy: <strong>+{avgOccupancyVal}%</strong></div>
-                        </div>
-                        <div>
-                          <strong style={{ display: "block", color: "#6b21a8", marginBottom: "4px" }}>LAST 30 DAYS</strong>
-                          <div>Searches: <strong>+{(searchesGrowthPct * 1.5).toFixed(0)}%</strong></div>
-                          <div>Bookings: <strong>+{(bookingsGrowthPct * 1.5).toFixed(0)}%</strong></div>
-                          <div>Revenue: <strong>+{(revGrowthPct * 1.5).toFixed(0)}%</strong></div>
-                          <div>Occupancy: <strong>+{(avgOccupancyVal * 1.2).toFixed(0)}%</strong></div>
-                        </div>
-                      </div>
-                      <div style={{ marginTop: "12px", background: "#f0fdf4", border: "1px solid #bbf7d0", padding: "8px", borderRadius: "8px", fontSize: "0.72rem", color: "#166534", fontWeight: "700" }}>
-                        <strong>AI Conclusion:</strong> Passenger demand is continuously increasing. <br/>
-                        <strong>Rec:</strong> Increase fleet capacity during weekends and festivals.
-                      </div>
-                    </div>
-
-                    {/* Panel 4: Fleet Management Projections */}
-                    <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                      <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "800", textTransform: "uppercase", marginBottom: "10px" }}>Fleet Management Projections</span>
-                      <div style={{ display: "flex", flexDirection: "column", gap: "8px", fontSize: "0.8rem" }}>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last Month Proj:</span> <strong>{lastMonthProjectedDemand} Passengers</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between" }}><span>Last Week Proj:</span> <strong>{lastWeekProjectedDemand} Passengers</strong></div>
-                        <div style={{ display: "flex", justifyContent: "space-between", borderTop: "1px solid #cbd5e1", paddingTop: "6px" }}><span style={{ fontWeight: "700" }}>Today Proj:</span> <strong style={{ color: "#dc2626" }}>{todayProjectedDemand} Passengers</strong></div>
-                      </div>
-                      <div style={{ marginTop: "12px", background: "#fef2f2", border: "1px solid #fca5a5", padding: "8px", borderRadius: "8px", fontSize: "0.72rem", color: "#991b1b", fontWeight: "700" }}>
-                        <strong>AI Conclusion:</strong> Passenger demand has increased continuously during the last 30 days. <br/>
-                        <strong>Rec:</strong> Increase fleet capacity by adding additional buses.
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Panel 5: Self-Learning Analytics Decision Change */}
-                  <div style={{ background: "#faf5ff", border: "1.5px solid #d8b4fe", padding: "20px", borderRadius: "12px" }}>
-                    <h5 style={{ margin: "0 0 12px 0", fontSize: "0.85rem", fontWeight: "800", color: "#581c87", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#581c87" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="4" y="4" width="16" height="16" rx="2" ry="2"></rect><rect x="9" y="9" width="6" height="6"></rect><line x1="9" y1="1" x2="9" y2="4"></line><line x1="15" y1="1" x2="15" y2="4"></line><line x1="9" y1="20" x2="9" y2="23"></line><line x1="15" y1="20" x2="15" y2="23"></line><line x1="20" y1="9" x2="23" y2="9"></line><line x1="20" y1="15" x2="23" y2="15"></line><line x1="1" y1="9" x2="4" y2="9"></line><line x1="1" y1="15" x2="4" y2="15"></line></svg>Self-Learning Decision Evolution</h5>
-                    <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-                      <div style={{ display: "flex", gap: "10px", flexDirection: "column", fontSize: "0.8rem" }}>
-                        <div style={{ background: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #e9d5ff" }}>
-                          <strong style={{ display: "block", color: "#6b21a8" }}>Previous Recommendation</strong>
-                          Recommendation: Maintain Current Fleet.
-                        </div>
-                        <div style={{ background: "#ffffff", padding: "10px", borderRadius: "8px", border: "1px solid #e9d5ff" }}>
-                          <strong style={{ display: "block", color: "#6b21a8" }}>Current Recommendation</strong>
-                          Recommendation: {currentReco}
-                        </div>
-                      </div>
-                      <div style={{ borderLeft: "2.5px solid #d8b4fe", paddingLeft: "20px" }}>
-                        <span style={{ display: "block", fontSize: "0.72rem", color: "#6b21a8", fontWeight: "800", textTransform: "uppercase" }}>Why Did It Change?</span>
-                        <div style={{ display: "flex", flexDirection: "column", gap: "4px", fontSize: "0.78rem", color: "#581c87", fontWeight: "600", marginTop: "6px" }}>
-                          <div>• Searches increased by: <strong>{searchesGrowthPct}%</strong></div>
-                          <div>• Bookings increased by: <strong>{bookingsGrowthPct}%</strong></div>
-                          <div>• Revenue increased by: <strong>{revGrowthPct}%</strong></div>
-                          <div>• Occupancy increased by: <strong>{occupancyGrowth}%</strong></div>
-                          <div>• Passenger demand increased by: <strong>{histGrowth}%</strong></div>
-                          <div>• Historical growth increased by: <strong>{histGrowth}%</strong></div>
-                        </div>
-                        <p style={{ margin: "8px 0 0 0", fontSize: "0.78rem", color: "#581c87", fontWeight: "700", lineHeight: "1.4" }}>
-                          AI CONCLUSION: The recommendation changed because historical passenger demand has increased continuously.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* Weekend & Festival analytics */}
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px", marginBottom: "24px" }}>
-              {/* Festival Analytics */}
-              <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="20 12 20 22 4 22 4 12"></polyline><rect x="2" y="7" width="20" height="5"></rect><line x1="12" y1="22" x2="12" y2="7"></line><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"></path><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"></path></svg>Festival Analytics</h4>
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Festival</span>
-                    <strong style={{ fontSize: "0.9rem" }}>Sankranti</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Normal Demand</span>
-                    <strong style={{ fontSize: "0.9rem" }}>{normalDemand} Passengers</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Festival Demand</span>
-                    <strong style={{ fontSize: "0.9rem", color: "#581c87" }}>{festivalDemand} Passengers</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Demand Increase</span>
-                    <strong style={{ fontSize: "0.9rem", color: "#059669" }}>+{festivalIncrease}%</strong>
-                  </div>
-                  <div style={{ background: "#faf5ff", border: "1px solid #d8b4fe", padding: "10px 14px", borderRadius: "8px", fontSize: "0.8rem", color: "#581c87", fontWeight: "700" }}>
-                    Recommendation: {festivalRecommendation}
-                  </div>
-                </div>
-              </div>
-
-              {/* Weekend Analytics */}
-              <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line></svg>Weekend Analytics</h4>
-                <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Friday Demand</span>
-                    <strong style={{ fontSize: "0.9rem" }}>{friDemand} Passengers</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Saturday Demand</span>
-                    <strong style={{ fontSize: "0.9rem" }}>{satDemand} Passengers</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Sunday Demand</span>
-                    <strong style={{ fontSize: "0.9rem" }}>{sunDemand} Passengers</strong>
-                  </div>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Expected Weekend Growth</span>
-                    <strong style={{ fontSize: "0.9rem", color: "#059669" }}>+{weekendGrowth}%</strong>
-                  </div>
-                  <div style={{ background: "#fffbeb", border: "1px solid #fde047", padding: "10px 14px", borderRadius: "8px", fontSize: "0.8rem", color: "#92400e", fontWeight: "700" }}>
-                    Recommendation: Increase Sleeper buses.
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon><line x1="9" y1="3" x2="9" y2="18"></line><line x1="15" y1="6" x2="15" y2="21"></line></svg>
-                Route Ranking System (TOP 10 ROUTES)
-              </h4>
-              <div style={{ overflowX: "auto" }}>
-                <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.8rem" }}>
-                  <thead>
-                    <tr style={{ background: "#f8fafc", borderBottom: "2px solid #cbd5e1" }}>
-                      <th style={{ padding: "10px" }}>Rank</th>
-                      <th style={{ padding: "10px" }}>Route Name</th>
-                      <th style={{ padding: "10px" }}>Total Searches</th>
-                      <th style={{ padding: "10px" }}>Total Passengers</th>
-                      <th style={{ padding: "10px" }}>Successful Bookings</th>
-                      <th style={{ padding: "10px" }}>Revenue</th>
-                      <th style={{ padding: "10px" }}>Occupancy Percentage</th>
-                      <th style={{ padding: "10px" }}>Conversion Rate</th>
-                      <th style={{ padding: "10px" }}>Prediction Demand Level</th>
-                      <th style={{ padding: "10px" }}>Recommendation</th>
-                      <th style={{ padding: "10px" }}>Priority Level</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {routePopularityList.map((rp) => (
-                      <Fragment key={rp.rank}>
-                        <tr style={{ borderBottom: "1px solid #f1f5f9" }}>
-                          <td style={{ padding: "10px", fontWeight: "700" }}>Rank -{rp.rank}</td>
-                          <td style={{ padding: "10px", fontWeight: "700" }}>{rp.route}</td>
-                          <td style={{ padding: "10px" }}>{rp.searches}</td>
-                          <td style={{ padding: "10px" }}>{rp.passengers}</td>
-                          <td style={{ padding: "10px" }}>{rp.bookings}</td>
-                          <td style={{ padding: "10px", fontWeight: "700" }}>₹{rp.revenue?.toLocaleString()}</td>
-                          <td style={{ padding: "10px" }}>{rp.occupancy}%</td>
-                          <td style={{ padding: "10px" }}>{rp.conversion}%</td>
-                          <td style={{ padding: "10px", fontWeight: "700", color: rp.demandLevel === "HIGH" ? "#dc2626" : "#d97706" }}>{rp.demandLevel}</td>
-                          <td style={{ padding: "10px", fontWeight: "600", color: "#059669" }}>{rp.recommendation}</td>
-                          <td style={{ padding: "10px", fontWeight: "700", color: rp.priorityLevel === "HIGH" ? "#dc2626" : "#4b5563" }}>{rp.priorityLevel}</td>
-                        </tr>
-                        <tr style={{ background: "#faf5ff" }}>
-                          <td colSpan={11} style={{ padding: "10px 20px", fontSize: "0.75rem", borderBottom: "1.5px solid #cbd5e1" }}>
-                            <div style={{ display: "flex", gap: "30px", alignItems: "center" }}>
-                              <span style={{ color: "#6b21a8", fontWeight: "800", display: "inline-flex", alignItems: "center" }}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#6b21a8" strokeWidth="2.5" style={{ marginRight: "4px" }}><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>WHY IS THIS ROUTE RANKED HIGHER?</span>
-                              <div style={{ display: "flex", gap: "20px", color: "#475569", fontWeight: "600" }}>
-                                <span>Demand growth: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "45%" : "0%"}</strong></span>
-                                <span>Historical Bookings: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "55%" : "0%"}</strong></span>
-                                <span>Revenue Growth: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "60%" : "0%"}</strong></span>
-                                <span>Occupancy Growth: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "82%" : "0%"}</strong></span>
-                                <span>Weekend Demand: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "65%" : "0%"}</strong></span>
-                                <span>Festival Demand: <strong style={{ color: "#1e293b" }}>+{records > 0 ? "40%" : "0%"}</strong></span>
-                              </div>
-                            </div>
-                          </td>
-                        </tr>
-                      </Fragment>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
             </div>
 
             {/* Dynamic Charts Section */}
             <LiveActivityTrendsSection dailyAggregatedList={dailyAggregatedList} />
-
-            {/* Prediction Comparison Log Dashboard */}
-            {(() => {
-              const completedPredictions = predictionHistory.filter(ph => {
-                const isFuture = new Date(ph.predictionDate) > new Date("2026-07-14");
-                return !isFuture;
-              });
-              const averageAccuracy = completedPredictions.length > 0
-                ? Math.round(completedPredictions.reduce((sum, ph) => sum + (ph.predictionAccuracy || 0), 0) / completedPredictions.length)
-                : 94;
-              const displayedPredictions = showAllPredictions ? predictionHistory : predictionHistory.slice(0, 10);
-
-              return (
-                <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px", flexWrap: "wrap", gap: "10px" }}>
-                    <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>Prediction Comparison Dashboard Log</h4>
-                    <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                      <div style={{ background: "#f0fdf4", border: "1.5px solid #bbf7d0", padding: "6px 12px", borderRadius: "8px", color: "#166534", fontSize: "0.85rem", fontWeight: "800" }}>
-                        Average Accuracy: {averageAccuracy}%
-                      </div>
-                      {predictionHistory.length > 10 && (
-                        <button 
-                          type="button" 
-                          onClick={() => setShowAllPredictions(!showAllPredictions)}
-                          style={{
-                            background: "none",
-                            border: "none",
-                            color: "#2563eb",
-                            fontWeight: "800",
-                            fontSize: "0.85rem",
-                            cursor: "pointer",
-                            display: "inline-flex",
-                            alignItems: "center",
-                            gap: "4px",
-                            outline: "none"
-                          }}
-                        >
-                          {showAllPredictions ? "Show Less" : "View All →"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.82rem" }}>
-                      <thead>
-                        <tr style={{ background: "#f8fafc", borderBottom: "2px solid #cbd5e1" }}>
-                          <th style={{ padding: "10px" }}>Route</th>
-                          <th style={{ padding: "10px" }}>Prediction Date</th>
-                          <th style={{ padding: "10px" }}>Prediction Status</th>
-                          <th style={{ padding: "10px" }}>Predicted Passengers</th>
-                          <th style={{ padding: "10px" }}>Actual Passengers</th>
-                          <th style={{ padding: "10px" }}>Prediction Accuracy</th>
-                          <th style={{ padding: "10px" }}>Confidence Score</th>
-                          <th style={{ padding: "10px" }}>Recommendation</th>
-                          <th style={{ padding: "10px" }}>Explanation Factors</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {displayedPredictions.map((ph, i) => {
-                          const isFuture = new Date(ph.predictionDate) > new Date("2026-07-14");
-                          return (
-                            <tr key={i} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                              <td style={{ padding: "10px", fontWeight: "700" }}>{ph.route}</td>
-                              <td style={{ padding: "10px" }}>{ph.predictionDate}</td>
-                              <td style={{ padding: "10px" }}>
-                                <span style={{ padding: "2px 6px", borderRadius: "8px", fontSize: "0.7rem", fontWeight: "700", background: isFuture ? "#fef3c7" : "#d1fae5", color: isFuture ? "#92400e" : "#065f46" }}>
-                                  {isFuture ? "Pending Actual Data" : "Completed"}
-                                </span>
-                              </td>
-                              <td style={{ padding: "10px" }}>{ph.predictedPassengers}</td>
-                              <td style={{ padding: "10px" }}>
-                                {isFuture ? "Pending Actual Data" : (ph.actualPassengers || 0)}
-                              </td>
-                              <td style={{ padding: "10px", color: "#059669", fontWeight: "700" }}>{ph.predictionAccuracy}%</td>
-                              <td style={{ padding: "10px" }}>{ph.confidenceScore}%</td>
-                              <td style={{ padding: "10px", fontWeight: "600" }}>{ph.recommendation}</td>
-                              <td style={{ padding: "10px", fontSize: "0.75rem", color: "#64748b", whiteSpace: "pre-line" }}>{ph.explanation}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              );
-            })()}
       </div>
     );
   })()}

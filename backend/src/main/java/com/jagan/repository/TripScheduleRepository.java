@@ -12,5 +12,6 @@ public interface TripScheduleRepository extends JpaRepository<TripSchedule, Long
     List<TripSchedule> findByJourneyDateOrderBySourceCityAscDepartureTimeAsc(LocalDate journeyDate);
     List<TripSchedule> findBySourceCityIgnoreCaseAndDestinationCityIgnoreCaseAndJourneyDate(
             String sourceCity, String destinationCity, LocalDate journeyDate);
+    List<TripSchedule> findByJourneyDateBetween(LocalDate startDate, LocalDate endDate);
     List<TripSchedule> findByBusId(Long busId);
 }

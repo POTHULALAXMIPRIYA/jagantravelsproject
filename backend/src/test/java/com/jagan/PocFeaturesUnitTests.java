@@ -1,12 +1,17 @@
 package com.jagan;
 
+import com.jagan.controller.DynamicPricingController;
 import com.jagan.controller.MlForecastController;
+import com.jagan.dto.PricingContextDTO;
 import com.jagan.entity.*;
 import com.jagan.repository.*;
 import com.jagan.service.FestivalService;
 import com.jagan.service.FleetAlertService;
 import com.jagan.service.FleetService;
+import com.jagan.service.MissedDemandService;
 import com.jagan.service.PredictionEngine;
+import com.jagan.service.PriceLockService;
+import com.jagan.service.PricingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +39,11 @@ class PocFeaturesUnitTests {
     @Mock private BookingRepository bookingRepository;
     @Mock private FestivalCalendarRepository festivalCalendarRepository;
     @Mock private com.jagan.repository.FestivalRouteImpactRepository festivalRouteImpactRepository;
+    @Mock private BookingIntentRepository bookingIntentRepository;
+    @Mock private FailedBookingRepository failedBookingRepository;
+    @Mock private PricingRuleConfigRepository pricingRuleConfigRepository;
+    @Mock private PricingHistoryLogRepository pricingHistoryLogRepository;
+    @Mock private ManualPriceLockRepository manualPriceLockRepository;
     @Mock private PredictionEngine predictionEngine;
     @Mock private FleetAlertDecisionRepository decisionRepository;
 
@@ -45,6 +55,10 @@ class PocFeaturesUnitTests {
 
     private FleetAlertService fleetAlertService;
     private FestivalService festivalService;
+    private MissedDemandService missedDemandService;
+    private PricingService pricingService;
+    private PriceLockService priceLockService;
+    private DynamicPricingController dynamicPricingController;
 
     @BeforeEach
     void setUp() {
@@ -62,6 +76,32 @@ class PocFeaturesUnitTests {
         ReflectionTestUtils.setField(festivalService, "festivalCalendarRepository", festivalCalendarRepository);
         ReflectionTestUtils.setField(festivalService, "festivalRouteImpactRepository", festivalRouteImpactRepository);
         ReflectionTestUtils.setField(festivalService, "routeMasterRepository", routeMasterRepository);
+
+        missedDemandService = new MissedDemandService();
+        ReflectionTestUtils.setField(missedDemandService, "bookingIntentRepository", bookingIntentRepository);
+        ReflectionTestUtils.setField(missedDemandService, "failedBookingRepository", failedBookingRepository);
+        ReflectionTestUtils.setField(missedDemandService, "tripScheduleRepository", tripScheduleRepository);
+        ReflectionTestUtils.setField(missedDemandService, "routeMasterRepository", routeMasterRepository);
+        ReflectionTestUtils.setField(missedDemandService, "fleetService", fleetService);
+
+        pricingService = new PricingService();
+        ReflectionTestUtils.setField(pricingService, "festivalService", festivalService);
+        ReflectionTestUtils.setField(pricingService, "pricingRuleConfigRepository", pricingRuleConfigRepository);
+        ReflectionTestUtils.setField(pricingService, "pricingHistoryLogRepository", pricingHistoryLogRepository);
+        ReflectionTestUtils.setField(pricingService, "routeMasterRepository", routeMasterRepository);
+        ReflectionTestUtils.setField(pricingService, "manualPriceLockRepository", manualPriceLockRepository);
+
+        priceLockService = new PriceLockService();
+        ReflectionTestUtils.setField(priceLockService, "manualPriceLockRepository", manualPriceLockRepository);
+        ReflectionTestUtils.setField(priceLockService, "pricingHistoryLogRepository", pricingHistoryLogRepository);
+        ReflectionTestUtils.setField(priceLockService, "busRepository", busRepository);
+        ReflectionTestUtils.setField(priceLockService, "tripScheduleRepository", tripScheduleRepository);
+        ReflectionTestUtils.setField(priceLockService, "routeMasterRepository", routeMasterRepository);
+
+        dynamicPricingController = new DynamicPricingController();
+        ReflectionTestUtils.setField(dynamicPricingController, "pricingService", pricingService);
+        ReflectionTestUtils.setField(dynamicPricingController, "routeMasterRepository", routeMasterRepository);
+        ReflectionTestUtils.setField(dynamicPricingController, "priceLockService", priceLockService);
     }
 
     // ---------- Feature 7: FleetService tests ----------
@@ -439,5 +479,289 @@ class PocFeaturesUnitTests {
         assertFalse(toggled.getIsActive());
         com.jagan.dto.FestivalResponse afterPause = festivalService.getFestivalDetails("Bengaluru", "Vijayawada", LocalDate.of(2027, 7, 15));
         assertFalse(afterPause.isFestivalAvailable());
+    }
+
+    // ---------- Feature 4: Missed Demand Report tests ----------
+
+    @Test
+    void testMissedDemandAggregatesSoldOutSearchesAndDispatchesReserveBus() {
+        LocalDate start = LocalDate.of(2026, 12, 18);
+        LocalDate end = start.plusDays(6);
+
+        FleetService mockFleet = mock(FleetService.class);
+        ReflectionTestUtils.setField(missedDemandService, "fleetService", mockFleet);
+
+        RouteMaster r1 = new RouteMaster();
+        r1.setRouteCode("R1");
+        r1.setOriginCity("Bengaluru");
+        r1.setDestinationCity("Chennai");
+        r1.setBaseFareInr(1100.0);
+        r1.setSeatsPerBus(40);
+
+        TripSchedule fullSched = new TripSchedule();
+        fullSched.setBusId(10L);
+        fullSched.setSourceCity("Bengaluru");
+        fullSched.setDestinationCity("Chennai");
+        fullSched.setJourneyDate(start);
+        fullSched.setTotalSeats(200);
+        fullSched.setBookedSeats(200);
+        fullSched.setAvailableSeats(0);
+        fullSched.setScheduleStatus("SCHEDULED");
+
+        BookingIntent soldOut1 = new BookingIntent();
+        soldOut1.setSource("Bangalore");
+        soldOut1.setDestination("Chennai");
+        soldOut1.setJourneyDate(start);
+        soldOut1.setPassengerCount(2);
+        soldOut1.setOpenSeatsAtSearch(0);
+        soldOut1.setSoldOutSearch(true);
+        soldOut1.setAvailableBusCount(0);
+
+        BookingIntent criticalSearch = new BookingIntent();
+        criticalSearch.setSource("Chennai");
+        criticalSearch.setDestination("Madurai");
+        criticalSearch.setJourneyDate(start.plusDays(1));
+        criticalSearch.setPassengerCount(1);
+        criticalSearch.setOpenSeatsAtSearch(3);
+        criticalSearch.setSoldOutSearch(false);
+        criticalSearch.setAvailableBusCount(1);
+
+        FailedBooking fail = new FailedBooking();
+        fail.setSource("Bengaluru");
+        fail.setDestination("Chennai");
+        fail.setJourneyDate(start);
+        fail.setFailureReason("No seats available");
+        fail.setPassengerCount(1);
+
+        when(routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc()).thenReturn(List.of(r1));
+        when(tripScheduleRepository.findByJourneyDateBetween(start, end)).thenReturn(List.of(fullSched));
+        when(bookingIntentRepository.findByJourneyDateBetween(start, end)).thenReturn(List.of(soldOut1, criticalSearch));
+        when(failedBookingRepository.findByJourneyDateBetween(start, end)).thenReturn(List.of(fail));
+        when(mockFleet.getRouteAvailability(any(), any(), any(), any(), any())).thenReturn(Map.of(
+                "reserveBusesFreeCount", 2,
+                "driversFreePreferredCount", 1,
+                "reserveBusesFree", List.of(Map.of("id", 92L, "busCode", "RES-02")),
+                "freeDriversRanked", List.of(Map.of("id", 15L, "name", "Vikram"))
+        ));
+
+        Map<String, Object> allReport = missedDemandService.getMissedDemandReport("ALL", 7, start, "ALL");
+        assertEquals(2, allReport.get("totalOpportunities"));
+        assertEquals(1, allReport.get("totalSoldOutSearches"));
+        assertEquals(1, allReport.get("totalCriticalSearches"));
+        assertEquals(1, allReport.get("totalFailedSeatAttempts"));
+        assertEquals(3, allReport.get("totalEstimatedMissedPassengers")); // 2 + 1
+        assertEquals(3300L, allReport.get("totalMissedRevenueInr"));
+
+        Map<String, Object> soldOnly = missedDemandService.getMissedDemandReport("ALL", 7, start, "SOLD_OUT");
+        assertEquals(1, soldOnly.get("totalOpportunities"));
+
+        // Dispatch reserve bus from Missed Demand
+        when(routeMasterRepository.findByRouteCode("R1")).thenReturn(Optional.of(r1));
+        Map<String, Object> dispatchResp = missedDemandService.dispatchExtraBus(Map.of(
+                "routeCode", "R1",
+                "originCity", "Bengaluru",
+                "destinationCity", "Chennai",
+                "date", start.toString()
+        ));
+        assertEquals("DISPATCHED", dispatchResp.get("status"));
+        verify(mockFleet).createExtraSchedule(92L, "Bengaluru", "Chennai", start, "21:30", "04:45", 1100.0);
+        verify(mockFleet).assignDriver(15L, 92L, start);
+    }
+
+    // ---------- Feature 5: Route-Wise Price Limits & Auto Rules tests ----------
+
+    @Test
+    void testRouteWiseMinMaxBoundsClampEarlyBirdAndScarcityFares() {
+        RouteMaster r1 = new RouteMaster();
+        r1.setRouteCode("R1");
+        r1.setOriginCity("Bengaluru");
+        r1.setDestinationCity("Chennai");
+        r1.setBaseFareInr(1100.0);
+        r1.setMinFareInr(850.0);
+        r1.setMaxFareInr(1400.0);
+        r1.setEarlyBirdDiscountPct(20.0);
+        r1.setLowLoadDiscountPct(25.0);
+        r1.setScarcitySurgePct(25.0);
+        r1.setAutoRulesEnabled(true);
+
+        Bus bus = new Bus();
+        bus.setId(1L);
+        bus.setBusName("Jagan AC Sleeper");
+        bus.setSource("Bangalore");
+        bus.setDestination("Chennai");
+        bus.setFare(1100.0);
+        bus.setTotalSeats(40);
+        bus.setAvailableSeats(40);
+
+        when(routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc()).thenReturn(List.of(r1));
+        when(pricingRuleConfigRepository.findByRuleName(any())).thenReturn(Optional.empty());
+        when(festivalCalendarRepository.findAllByOrderByFestivalDateAscIdAsc()).thenReturn(Collections.emptyList());
+
+        // Case A: Scarcity (2 seats left) + next Sunday surge -> must clamp cleanly at Route Max ₹1400
+        LocalDate nextSunday = LocalDate.now().plusDays(1);
+        while (nextSunday.getDayOfWeek() != java.time.DayOfWeek.SUNDAY) {
+            nextSunday = nextSunday.plusDays(1);
+        }
+        PricingContextDTO scarcityCtx = new PricingContextDTO();
+        scarcityCtx.setAdminSimulationStatus(true);
+        scarcityCtx.setAvailableSeatsForDate(2);
+        scarcityCtx.setTotalSeatsForDate(40);
+        scarcityCtx.setOccupancyPercentage(95.0);
+        PricingService.FareBreakdown peak = pricingService.calculateFare(bus, nextSunday.toString(), java.time.LocalTime.of(22, 0), scarcityCtx);
+        assertEquals(1400.0, peak.finalFare, 0.01);
+        assertTrue(peak.pricingReason.contains("Capped at Route Max"));
+
+        // Case B: Deep discount (60+ days out + low load) -> protected at or above Route Min ₹850
+        LocalDate farWeekday = LocalDate.now().plusDays(62);
+        while (farWeekday.getDayOfWeek().getValue() >= 5) {
+            farWeekday = farWeekday.plusDays(1);
+        }
+        PricingContextDTO floorCtx = new PricingContextDTO();
+        floorCtx.setAdminSimulationStatus(true);
+        floorCtx.setAvailableSeatsForDate(36);
+        floorCtx.setTotalSeatsForDate(40);
+        floorCtx.setOccupancyPercentage(10.0);
+        PricingService.FareBreakdown early = pricingService.calculateFare(bus, farWeekday.toString(), java.time.LocalTime.of(22, 0), floorCtx);
+        assertTrue(early.finalFare >= 850.0, "Fare should never drop below route minimum");
+        assertTrue(early.finalFare < 1100.0, "Early bird + low load should discount below base fare");
+
+        // Case C: Auto rules paused -> fixed base fare
+        r1.setAutoRulesEnabled(false);
+        PricingService.FareBreakdown fixed = pricingService.calculateFare(bus, nextSunday.toString(), java.time.LocalTime.of(22, 0), scarcityCtx);
+        assertEquals(1100.0, fixed.finalFare, 0.01);
+        assertTrue(fixed.pricingReason.contains("auto-rules paused"));
+    }
+
+    @Test
+    void testDynamicPricingControllerValidatesMinBaseMaxOrder() {
+        RouteMaster r1 = new RouteMaster();
+        r1.setRouteCode("R1");
+        r1.setOriginCity("Bengaluru");
+        r1.setDestinationCity("Chennai");
+        r1.setMinFareInr(850.0);
+        r1.setBaseFareInr(1100.0);
+        r1.setMaxFareInr(1650.0);
+
+        when(routeMasterRepository.findByRouteCode("R1")).thenReturn(Optional.of(r1));
+
+        ResponseEntity<?> bad = dynamicPricingController.updateRoutePricingRule("R1", Map.of(
+                "minFareInr", 1500.0,
+                "baseFareInr", 1100.0,
+                "maxFareInr", 1650.0
+        ));
+        assertEquals(400, bad.getStatusCode().value());
+
+        when(routeMasterRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc()).thenReturn(List.of(r1));
+        ResponseEntity<?> good = dynamicPricingController.updateRoutePricingRule("R1", Map.of(
+                "minFareInr", 900.0,
+                "baseFareInr", 1150.0,
+                "maxFareInr", 1700.0,
+                "earlyBirdDiscountPct", 12.0
+        ));
+        assertEquals(200, good.getStatusCode().value());
+    }
+
+    // ---------- Feature 6: Manual Price Lock & Change History tests ----------
+
+    @Test
+    void testManualPriceLockRequiresReasonOverridesPricingAndUnlocksCleanly() {
+        LocalDate xmas = LocalDate.of(2026, 12, 25);
+
+        assertThrows(IllegalArgumentException.class, () -> priceLockService.lockFare(Map.of(
+                "busId", 1L,
+                "journeyDate", xmas.toString(),
+                "lockedFare", 1500,
+                "reason", "   "
+        )));
+
+        Bus bus = new Bus();
+        bus.setId(1L);
+        bus.setBusCode("JT-101");
+        bus.setBusName("Jagan AC Sleeper");
+        bus.setRouteCode("R1");
+        bus.setSource("Bengaluru");
+        bus.setDestination("Chennai");
+        bus.setFare(1100.0);
+        bus.setTotalSeats(40);
+        bus.setAvailableSeats(40);
+
+        TripSchedule sched = new TripSchedule();
+        sched.setBusId(1L);
+        sched.setJourneyDate(xmas);
+        sched.setFare(1100.0);
+
+        when(busRepository.findById(1L)).thenReturn(Optional.of(bus));
+        when(manualPriceLockRepository.findByBusIdAndJourneyDate(1L, xmas)).thenReturn(Optional.empty());
+        when(manualPriceLockRepository.save(any())).thenAnswer(inv -> {
+            ManualPriceLock m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(88L);
+            return m;
+        });
+        when(tripScheduleRepository.findByBusIdAndJourneyDate(1L, xmas)).thenReturn(Optional.of(sched));
+
+        Map<String, Object> lockedResp = priceLockService.lockFare(Map.of(
+                "busId", 1L,
+                "journeyDate", xmas.toString(),
+                "lockedFare", 1500.0,
+                "reason", "Match competitor price"
+        ));
+        assertEquals("LOCKED", lockedResp.get("status"));
+        assertEquals(1500.0, sched.getFare());
+        verify(pricingHistoryLogRepository).save(argThat(log ->
+                "MANUAL_LOCK".equals(log.getChangeType())
+                        && "Match competitor price".equals(log.getChangeReason())
+                        && Double.valueOf(1500.0).equals(log.getFinalFare())));
+
+        // Verify PricingService respects the lock
+        ManualPriceLock activeLock = new ManualPriceLock();
+        activeLock.setId(88L);
+        activeLock.setBusId(1L);
+        activeLock.setJourneyDate(xmas);
+        activeLock.setLockedFare(1500.0);
+        activeLock.setPreviousFare(1100.0);
+        activeLock.setReason("Match competitor price");
+        activeLock.setBusName("Jagan AC Sleeper");
+        activeLock.setActive(true);
+
+        when(manualPriceLockRepository.findByBusIdAndJourneyDateAndActiveTrue(1L, xmas))
+                .thenReturn(Optional.of(activeLock));
+        PricingContextDTO ctx = new PricingContextDTO();
+        ctx.setAdminSimulationStatus(true);
+        PricingService.FareBreakdown lockedFareResult = pricingService.calculateFare(
+                bus, xmas.toString(), java.time.LocalTime.of(22, 0), ctx);
+        assertEquals(1500.0, lockedFareResult.finalFare, 0.01);
+        assertTrue(lockedFareResult.pricingReason.contains("Manual Price Lock"));
+
+        // Unlock restores previous fare and logs MANUAL_UNLOCK
+        when(manualPriceLockRepository.findById(88L)).thenReturn(Optional.of(activeLock));
+        Map<String, Object> unlockedResp = priceLockService.unlockFare(88L);
+        assertEquals("UNLOCKED", unlockedResp.get("status"));
+        assertFalse(activeLock.getActive());
+        assertEquals(1100.0, sched.getFare());
+    }
+
+    @Test
+    void testPriceHistoryFiltersByTypeDateAndQuery() {
+        PricingHistoryLog lockLog = new PricingHistoryLog();
+        lockLog.setBusName("Jagan AC Sleeper");
+        lockLog.setRoute("Bengaluru - Chennai");
+        lockLog.setTravelDate("2026-12-25");
+        lockLog.setChangeType("MANUAL_LOCK");
+        lockLog.setChangeReason("Match competitor price");
+
+        PricingHistoryLog autoLog = new PricingHistoryLog();
+        autoLog.setBusName("Jagan Express");
+        autoLog.setRoute("Chennai - Madurai");
+        autoLog.setTravelDate("2026-12-26");
+        autoLog.setChangeType("AUTO_RULE");
+        autoLog.setChangeReason("Weekend Surge");
+
+        when(pricingHistoryLogRepository.findTop200ByOrderByPricingTimestampDescIdDesc())
+                .thenReturn(List.of(lockLog, autoLog));
+
+        List<PricingHistoryLog> locksOnly = priceLockService.getPriceHistory("MANUAL_LOCK", null, "2026-12-25", "competitor");
+        assertEquals(1, locksOnly.size());
+        assertEquals("Jagan AC Sleeper", locksOnly.get(0).getBusName());
     }
 }

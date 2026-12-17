@@ -22,6 +22,10 @@ public class PricingHistoryLog {
     private String appliedSurges; // comma-separated descriptions
     private String appliedDiscounts; // comma-separated descriptions
     private Double finalFare;
+    private Double previousFare;
+    private String changeType = "AUTO_RULE";
+    private String changeReason;
+    private String changedBy = "System";
     private LocalDateTime pricingTimestamp;
 
     public PricingHistoryLog() {}
@@ -128,5 +132,37 @@ public class PricingHistoryLog {
 
     public void setPricingTimestamp(LocalDateTime pricingTimestamp) {
         this.pricingTimestamp = pricingTimestamp;
+    }
+
+    public Double getPreviousFare() {
+        return previousFare;
+    }
+
+    public void setPreviousFare(Double previousFare) {
+        this.previousFare = previousFare;
+    }
+
+    public String getChangeType() {
+        return changeType;
+    }
+
+    public void setChangeType(String changeType) {
+        this.changeType = changeType;
+    }
+
+    public String getChangeReason() {
+        return changeReason;
+    }
+
+    public void setChangeReason(String changeReason) {
+        this.changeReason = changeReason;
+    }
+
+    public String getChangedBy() {
+        return changedBy;
+    }
+
+    public void setChangedBy(String changedBy) {
+        this.changedBy = changedBy;
     }
 }

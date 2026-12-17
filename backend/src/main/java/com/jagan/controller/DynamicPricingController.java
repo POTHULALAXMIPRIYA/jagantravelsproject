@@ -2,16 +2,19 @@ package com.jagan.controller;
 
 import com.jagan.dto.PricingContextDTO;
 import com.jagan.entity.Bus;
-import com.jagan.entity.PricingRuleConfig;
+import com.jagan.entity.RouteMaster;
 import com.jagan.repository.BusRepository;
-import com.jagan.repository.PricingRuleConfigRepository;
+import com.jagan.repository.RouteMasterRepository;
 import com.jagan.service.PricingService;
-import com.jagan.service.DynamicPricingService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
@@ -20,16 +23,10 @@ import java.util.Map;
 public class DynamicPricingController {
 
     @Autowired
-    private DynamicPricingService dynamicPricingService;
-
-    @Autowired
     private com.jagan.repository.BookingRepository bookingRepository;
 
     @Autowired
     private com.jagan.repository.BookingIntentRepository bookingIntentRepository;
-
-    @Autowired
-    private PricingRuleConfigRepository pricingRuleConfigRepository;
 
     @Autowired
     private PricingService pricingService;
@@ -39,6 +36,12 @@ public class DynamicPricingController {
 
     @Autowired
     private com.jagan.repository.PricingHistoryLogRepository pricingHistoryLogRepository;
+
+    @Autowired
+    private RouteMasterRepository routeMasterRepository;
+
+    @Autowired(required = false)
+    private com.jagan.service.PriceLockService priceLockService;
 
     @GetMapping("/dataset")
     public List<Map<String, Object>> getDataset() {
@@ -78,6 +81,8 @@ public class DynamicPricingController {
             context.setBookingCounts((int) bookingCountsVal);
             context.setSeatSelections((int) seatSelectionCountsVal);
             context.setOccupancyPercentage(currentOccupancy);
+            context.setAvailableSeatsForDate(Math.max(0, capacity - (int) bookedSeatsCount));
+            context.setTotalSeatsForDate(capacity);
             context.setAdminSimulationStatus(true); // skips writing history records during dataset loads
             
             // Parse departure time
@@ -105,66 +110,6 @@ public class DynamicPricingController {
             list.add(map);
         }
         return list;
-    }
-
-    @GetMapping("/stats")
-    public Map<String, Object> getStats() {
-        List<Map<String, Object>> dataset = getDataset();
-        Map<String, Object> stats = new java.util.HashMap<>();
-        
-        if (dataset.isEmpty()) {
-            stats.put("totalRecords", 0);
-            stats.put("avgBaseFare", 0);
-            stats.put("avgFinalFare", 0);
-            stats.put("avgIncreasePct", 0.0);
-            stats.put("avgDemandScore", 0);
-            stats.put("avgOccupancy", 0);
-            stats.put("festivalTripsCount", 0);
-            return stats;
-        }
-
-        double totalBase = 0;
-        double totalFinal = 0;
-        double totalInc = 0;
-        double totalDemand = 0;
-        double totalOcc = 0;
-        long festCount = 0;
-
-        for (Map<String, Object> r : dataset) {
-            totalBase += ((Number) r.get("base_fare")).doubleValue();
-            totalFinal += ((Number) r.get("final_fare")).doubleValue();
-            totalInc += ((Number) r.get("increase_percentage")).doubleValue();
-            totalDemand += ((Number) r.get("demand_score")).doubleValue();
-            totalOcc += ((Number) r.get("occupancy_pct")).doubleValue();
-            if ("Active".equalsIgnoreCase((String) r.get("festival"))) {
-                festCount++;
-            }
-        }
-
-        int count = dataset.size();
-        stats.put("totalRecords", count);
-        stats.put("avgBaseFare", Math.round(totalBase / count));
-        stats.put("avgFinalFare", Math.round(totalFinal / count));
-        stats.put("avgIncreasePct", Math.round((totalInc / count) * 100.0) / 100.0);
-        stats.put("avgDemandScore", Math.round(totalDemand / count));
-        stats.put("avgOccupancy", Math.round(totalOcc / count));
-        stats.put("festivalTripsCount", festCount);
-
-        return stats;
-    }
-
-    @GetMapping("/rules")
-    public List<PricingRuleConfig> getRules() {
-        return pricingRuleConfigRepository.findAll();
-    }
-
-    @PostMapping("/rules")
-    public PricingRuleConfig updateRule(@RequestBody PricingRuleConfig rule) {
-        PricingRuleConfig existing = pricingRuleConfigRepository.findByRuleName(rule.getRuleName())
-                .orElse(rule);
-        existing.setActive(rule.getActive());
-        existing.setPercentage(rule.getPercentage());
-        return pricingRuleConfigRepository.save(existing);
     }
 
     @PostMapping("/simulate")
@@ -195,7 +140,10 @@ public class DynamicPricingController {
             double occ = context.getOccupancyPercentage();
             int totalSeats = bus.getTotalSeats() > 0 ? bus.getTotalSeats() : 36;
             int bookedSeats = (int) Math.round((occ / 100.0) * totalSeats);
-            bus.setAvailableSeats(Math.max(0, totalSeats - bookedSeats));
+            int avail = Math.max(0, totalSeats - bookedSeats);
+            bus.setAvailableSeats(avail);
+            context.setAvailableSeatsForDate(avail);
+            context.setTotalSeatsForDate(totalSeats);
         }
 
         context.setAdminSimulationStatus(true); // Disable database logging for simulator
@@ -215,10 +163,213 @@ public class DynamicPricingController {
         result.put("totalSurgePct", breakdown.totalSurgePct);
         result.put("totalDiscountPct", breakdown.totalDiscountPct);
         result.put("basis", breakdown.pricingReason);
-        result.put("demandScore", breakdown.demandScore);
+        result.put("demandScore", (int) breakdown.demandScore);
         result.put("velocityRatio", breakdown.velocityRatio);
         result.put("isFlashSale", breakdown.isFlashSale);
 
         return result;
+    }
+
+    @GetMapping("/route-rules")
+    public List<Map<String, Object>> getRoutePricingRules() {
+        List<RouteMaster> routes = routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc();
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (RouteMaster rm : routes) {
+            out.add(toRouteRuleResponse(rm));
+        }
+        return out;
+    }
+
+    @PutMapping("/route-rules/{routeCode}")
+    public ResponseEntity<?> updateRoutePricingRule(@PathVariable String routeCode, @RequestBody Map<String, Object> body) {
+        RouteMaster rm = routeMasterRepository.findByRouteCode(routeCode.trim().toUpperCase())
+                .orElse(null);
+        if (rm == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Route not found: " + routeCode));
+        }
+
+        double minFare = body.get("minFareInr") instanceof Number ? ((Number) body.get("minFareInr")).doubleValue() : rm.getMinFareInr();
+        double baseFare = body.get("baseFareInr") instanceof Number ? ((Number) body.get("baseFareInr")).doubleValue() : rm.getBaseFareInr();
+        double maxFare = body.get("maxFareInr") instanceof Number ? ((Number) body.get("maxFareInr")).doubleValue() : rm.getMaxFareInr();
+
+        if (minFare <= 0 || baseFare < minFare || maxFare < baseFare) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "message", "Fare limits must satisfy: 0 < Min Fare <= Base Fare <= Max Fare."
+            ));
+        }
+
+        double earlyBird = body.get("earlyBirdDiscountPct") instanceof Number
+                ? Math.max(0, Math.min(40, ((Number) body.get("earlyBirdDiscountPct")).doubleValue()))
+                : (rm.getEarlyBirdDiscountPct() != null ? rm.getEarlyBirdDiscountPct() : 10.0);
+        double lowLoad = body.get("lowLoadDiscountPct") instanceof Number
+                ? Math.max(0, Math.min(40, ((Number) body.get("lowLoadDiscountPct")).doubleValue()))
+                : (rm.getLowLoadDiscountPct() != null ? rm.getLowLoadDiscountPct() : 10.0);
+        double scarcity = body.get("scarcitySurgePct") instanceof Number
+                ? Math.max(0, Math.min(50, ((Number) body.get("scarcitySurgePct")).doubleValue()))
+                : (rm.getScarcitySurgePct() != null ? rm.getScarcitySurgePct() : 15.0);
+        boolean autoEnabled = body.get("autoRulesEnabled") instanceof Boolean
+                ? (Boolean) body.get("autoRulesEnabled")
+                : !Boolean.FALSE.equals(rm.getAutoRulesEnabled());
+
+        double prevBase = rm.getBaseFareInr() != null ? rm.getBaseFareInr() : baseFare;
+
+        rm.setMinFareInr(Math.round(minFare * 100.0) / 100.0);
+        rm.setBaseFareInr(Math.round(baseFare * 100.0) / 100.0);
+        rm.setMaxFareInr(Math.round(maxFare * 100.0) / 100.0);
+        rm.setEarlyBirdDiscountPct(earlyBird);
+        rm.setLowLoadDiscountPct(lowLoad);
+        rm.setScarcitySurgePct(scarcity);
+        rm.setAutoRulesEnabled(autoEnabled);
+
+        RouteMaster saved = routeMasterRepository.save(rm);
+        if (pricingHistoryLogRepository != null) {
+            try {
+                com.jagan.entity.PricingHistoryLog ruleLog = new com.jagan.entity.PricingHistoryLog();
+                ruleLog.setBusId(0L);
+                ruleLog.setBusName("All Route Buses (" + saved.getRouteCode() + ")");
+                ruleLog.setRoute(saved.getOriginCity() + " - " + saved.getDestinationCity());
+                ruleLog.setTravelDate("ALL");
+                ruleLog.setBaseFare(saved.getBaseFareInr());
+                ruleLog.setPreviousFare(prevBase);
+                ruleLog.setFinalFare(saved.getBaseFareInr());
+                ruleLog.setChangeType("ROUTE_RULE_UPDATE");
+                ruleLog.setChangeReason(String.format(
+                        "Updated limits: ₹%.0f - ₹%.0f | EarlyBird %.0f%% | LowLoad %.0f%% | Scarcity +%.0f%% | Auto=%s",
+                        saved.getMinFareInr(), saved.getMaxFareInr(), earlyBird, lowLoad, scarcity, autoEnabled ? "ON" : "OFF"));
+                ruleLog.setChangedBy("Admin");
+                ruleLog.setPricingTimestamp(java.time.LocalDateTime.now());
+                pricingHistoryLogRepository.save(ruleLog);
+            } catch (Exception ignored) {
+            }
+        }
+        return ResponseEntity.ok(toRouteRuleResponse(saved));
+    }
+
+    @GetMapping("/route-rules/{routeCode}/preview")
+    public ResponseEntity<?> getRouteCurvePreview(@PathVariable String routeCode) {
+        RouteMaster rm = routeMasterRepository.findByRouteCode(routeCode.trim().toUpperCase())
+                .orElse(null);
+        if (rm == null) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Route not found: " + routeCode));
+        }
+        int totalSeats = rm.getSeatsPerBus() != null && rm.getSeatsPerBus() > 0 ? rm.getSeatsPerBus() : 40;
+        int[] daysBuckets = {20, 10, 3, 1};
+        int[] seatsBuckets = {Math.round(totalSeats * 0.75f), Math.round(totalSeats * 0.45f), 8, 3};
+
+        List<Map<String, Object>> matrix = new ArrayList<>();
+        for (int dbd : daysBuckets) {
+            LocalDate targetDate = LocalDate.now().plusDays(dbd);
+            List<Map<String, Object>> cells = new ArrayList<>();
+            for (int seatsLeft : seatsBuckets) {
+                PricingService.FareBreakdown fb = simulateRouteSample(rm, targetDate, seatsLeft, totalSeats);
+                cells.add(Map.of(
+                        "seatsLeft", seatsLeft,
+                        "fare", fb.finalFare,
+                        "reason", fb.pricingReason
+                ));
+            }
+            matrix.add(Map.of("daysBeforeDeparture", dbd, "date", targetDate.toString(), "cells", cells));
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "routeCode", rm.getRouteCode(),
+                "routeLabel", rm.getOriginCity() + " ➔ " + rm.getDestinationCity(),
+                "minFareInr", rm.getMinFareInr(),
+                "baseFareInr", rm.getBaseFareInr(),
+                "maxFareInr", rm.getMaxFareInr(),
+                "totalSeats", totalSeats,
+                "seatsBuckets", seatsBuckets,
+                "matrix", matrix
+        ));
+    }
+
+    private PricingService.FareBreakdown simulateRouteSample(RouteMaster rm, LocalDate date, int seatsLeft, int totalSeats) {
+        Bus simBus = new Bus();
+        simBus.setId(0L);
+        simBus.setBusName(rm.getRouteCode() + " Preview Bus");
+        simBus.setSource(rm.getOriginCity());
+        simBus.setDestination(rm.getDestinationCity());
+        simBus.setFare(rm.getBaseFareInr() != null ? rm.getBaseFareInr() : 1000.0);
+        simBus.setTotalSeats(totalSeats);
+        simBus.setAvailableSeats(seatsLeft);
+        simBus.setDepartureTime("22:00");
+
+        PricingContextDTO ctx = new PricingContextDTO();
+        ctx.setAdminSimulationStatus(true);
+        ctx.setAvailableSeatsForDate(seatsLeft);
+        ctx.setTotalSeatsForDate(totalSeats);
+        double occPct = totalSeats > 0 ? ((double) (totalSeats - seatsLeft) / totalSeats) * 100.0 : 50.0;
+        ctx.setOccupancyPercentage(occPct);
+        ctx.setSearchCounts(12);
+        ctx.setBookingCounts(Math.max(1, (totalSeats - seatsLeft) / 4));
+        return pricingService.calculateFare(simBus, date.toString(), LocalTime.of(22, 0), ctx);
+    }
+
+    private Map<String, Object> toRouteRuleResponse(RouteMaster rm) {
+        int totalSeats = rm.getSeatsPerBus() != null && rm.getSeatsPerBus() > 0 ? rm.getSeatsPerBus() : 40;
+        LocalDate today = LocalDate.now();
+
+        double earlyFare = simulateRouteSample(rm, today.plusDays(20), Math.round(totalSeats * 0.8f), totalSeats).finalFare;
+        double normalFare = simulateRouteSample(rm, today.plusDays(7), Math.round(totalSeats * 0.5f), totalSeats).finalFare;
+        double emptyCloseFare = simulateRouteSample(rm, today.plusDays(1), Math.round(totalSeats * 0.8f), totalSeats).finalFare;
+        double scarcityFare = simulateRouteSample(rm, today.plusDays(1), 3, totalSeats).finalFare;
+
+        Map<String, Object> row = new LinkedHashMap<>();
+        row.put("routeCode", rm.getRouteCode());
+        row.put("originCity", rm.getOriginCity());
+        row.put("destinationCity", rm.getDestinationCity());
+        row.put("routeLabel", rm.getOriginCity() + " ➔ " + rm.getDestinationCity());
+        row.put("minFareInr", rm.getMinFareInr());
+        row.put("baseFareInr", rm.getBaseFareInr());
+        row.put("maxFareInr", rm.getMaxFareInr());
+        row.put("earlyBirdDiscountPct", rm.getEarlyBirdDiscountPct() != null ? rm.getEarlyBirdDiscountPct() : 10.0);
+        row.put("lowLoadDiscountPct", rm.getLowLoadDiscountPct() != null ? rm.getLowLoadDiscountPct() : 10.0);
+        row.put("scarcitySurgePct", rm.getScarcitySurgePct() != null ? rm.getScarcitySurgePct() : 15.0);
+        row.put("autoRulesEnabled", !Boolean.FALSE.equals(rm.getAutoRulesEnabled()));
+        row.put("previewEarly20d", earlyFare);
+        row.put("previewNormal7d", normalFare);
+        row.put("previewLowLoad1d", emptyCloseFare);
+        row.put("previewScarcity3Seats", scarcityFare);
+        return row;
+    }
+
+    // ---------- Feature 6: Manual Price Lock & Change History ----------
+
+    @GetMapping("/locks")
+    public List<com.jagan.entity.ManualPriceLock> listActiveLocks() {
+        return priceLockService != null ? priceLockService.getActiveLocks() : java.util.Collections.emptyList();
+    }
+
+    @PostMapping("/locks")
+    public ResponseEntity<?> createPriceLock(@RequestBody Map<String, Object> payload) {
+        try {
+            return ResponseEntity.ok(priceLockService.lockFare(payload));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Could not lock fare: " + ex.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/locks/{id}")
+    public ResponseEntity<?> removePriceLock(@PathVariable Long id) {
+        try {
+            return ResponseEntity.ok(priceLockService.unlockFare(id));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Could not unlock fare: " + ex.getMessage()));
+        }
+    }
+
+    @GetMapping("/history")
+    public List<com.jagan.entity.PricingHistoryLog> getPriceChangeHistory(
+            @RequestParam(defaultValue = "ALL") String changeType,
+            @RequestParam(required = false) String route,
+            @RequestParam(required = false) String travelDate,
+            @RequestParam(required = false) String q) {
+        return priceLockService != null
+                ? priceLockService.getPriceHistory(changeType, route, travelDate, q)
+                : java.util.Collections.emptyList();
     }
 }

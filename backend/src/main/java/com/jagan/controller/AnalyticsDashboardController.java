@@ -8,8 +8,6 @@ import com.jagan.repository.BookingRepository;
 import com.jagan.repository.DailyAnalyticsRepository;
 import com.jagan.repository.PredictionHistoryRepository;
 import com.jagan.repository.FestivalCalendarRepository;
-import com.jagan.service.RecommendationEngineService;
-import com.jagan.service.AdminAlertEngine;
 import com.jagan.service.PredictionEngine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.bind.annotation.*;
@@ -38,15 +36,6 @@ public class AnalyticsDashboardController {
 
     @Autowired
     private PredictionEngine predictionEngine;
-
-    @Autowired
-    private com.jagan.service.PredictionScheduler predictionScheduler;
-
-    @Autowired
-    private RecommendationEngineService recommendationEngineService;
-
-    @Autowired
-    private AdminAlertEngine adminAlertEngine;
 
     @Autowired
     private BookingRepository bookingRepository;
@@ -139,51 +128,13 @@ public class AnalyticsDashboardController {
         summary.put("highestRevenueRoute",     highestRevenueRoute);
         summary.put("highestOccupancyRoute",   highestOccupancyRoute);
 
-        List<RecommendationEngineService.RecommendationResult> recs = new ArrayList<>();
         long dailyAnalyticsCount = dailyAnalyticsRepository.count();
         if (dailyAnalyticsCount == 0) {
-            summary.put("predictionStatus",         "Waiting for passenger activity");
-            summary.put("currentRecommendation",    "No recommendation available");
-            summary.put("recommendationReason",     "Insufficient passenger-generated data available");
-            summary.put("recommendationConfidence", 0.0);
+            summary.put("predictionStatus", "Waiting for passenger activity");
         } else {
             boolean isReady = dailyAnalyticsCount >= 7;
             summary.put("predictionStatus", isReady ? "Prediction Ready" : "Collecting Historical Data");
-
-            recs = recommendationEngineService.generateRecommendations(LocalDate.now().plusDays(1));
-            if (!recs.isEmpty()) {
-                summary.put("currentRecommendation",    recs.get(0).recommendation);
-                summary.put("recommendationReason",     recs.get(0).reason);
-                summary.put("recommendationConfidence", recs.get(0).confidencePercentage);
-            } else {
-                summary.put("currentRecommendation",    "Maintain current fleet");
-                summary.put("recommendationReason",     "Current capacity is adequate for forecasted passenger volumes.");
-                double occPct = summary.get("occupancyPercentage") instanceof Number
-                        ? ((Number) summary.get("occupancyPercentage")).doubleValue()
-                        : 0.0;
-                double dynamicConfidence = Math.min(98.0,
-                        Math.round((50.0 + Math.min(35.0, dailyAnalyticsCount * 2.5) + Math.min(13.0, occPct * 0.5)) * 10.0) / 10.0);
-                summary.put("recommendationConfidence", dynamicConfidence);
-            }
         }
-
-        // Alerts — real data ONLY, no hardcoded fallback
-        List<Map<String, Object>> alertsList = new ArrayList<>();
-        for (RecommendationEngineService.RecommendationResult r : recs) {
-            Map<String, Object> a = new HashMap<>();
-            a.put("route",         r.route);
-            a.put("priority",      r.priority.toUpperCase() + " PRIORITY ALERT");
-            a.put("priorityLevel", r.priority.toLowerCase());
-            a.put("demandIncrease",
-                  r.expectedDemand > r.currentCapacity && r.currentCapacity > 0
-                  ? Math.round(((double)(r.expectedDemand - r.currentCapacity) / r.currentCapacity) * 100.0)
-                  : 0);
-            a.put("recommendation", r.recommendation);
-            a.put("explanation",    r.reason);
-            alertsList.add(a);
-        }
-
-        summary.put("alerts", alertsList);
 
         // Required Audit Debug Logs
         long historyRecordsCount = dailyAnalyticsRepository.count();
@@ -664,67 +615,6 @@ public class AnalyticsDashboardController {
         chartData.put("peakHours", peakHours);
         System.out.println("API RESPONSE [/charts]: " + chartData);
         return chartData;
-    }
-
-    // AI Recommendations Endpoint
-    @GetMapping("/recommendations")
-    public List<RecommendationEngineService.RecommendationResult> getRecommendations(
-            @RequestParam(required = false) String date) {
-        LocalDate localDate = date != null ? LocalDate.parse(date) : LocalDate.now().plusDays(1);
-        List<RecommendationEngineService.RecommendationResult> recs = recommendationEngineService.generateRecommendations(localDate);
-        System.out.println("API RESPONSE [/recommendations]: " + recs);
-        return recs;
-    }
-
-    // Live Alerts Endpoint
-    @GetMapping("/alerts")
-    public List<AdminAlertEngine.AdminAlert> getAlerts(
-            @RequestParam(required = false) String date) {
-        LocalDate localDate = date != null ? LocalDate.parse(date) : LocalDate.now().plusDays(1);
-        List<AdminAlertEngine.AdminAlert> alerts = adminAlertEngine.generateAlerts(localDate);
-        System.out.println("API RESPONSE [/alerts]: " + alerts);
-        return alerts;
-    }
-
-    // Future Predictions Endpoint
-    @GetMapping("/predictions")
-    public List<Map<String, Object>> getPredictions(
-            @RequestParam(required = false) String range) {
-        try {
-            predictionScheduler.generateAndStoreAllPredictions();
-        } catch (Exception e) {
-            System.err.println("Failed to trigger live prediction: " + e.getMessage());
-        }
-        LocalDate date = LocalDate.now().plusDays(1); // tomorrow as default focus
-        if ("nextweek".equalsIgnoreCase(range)) date = LocalDate.now().plusWeeks(1);
-        if ("nextmonth".equalsIgnoreCase(range)) date = LocalDate.now().plusMonths(1);
-
-        List<PredictionHistory> list = predictionHistoryRepository.findByPredictionDateBetween(date.minusDays(1), date.plusDays(1));
-        List<Map<String, Object>> result = new ArrayList<>();
-        for (PredictionHistory ph : list) {
-            Map<String, Object> m = new HashMap<>();
-            m.put("route", ph.getRoute());
-            m.put("predictedPassengers", ph.getPredictedPassengers());
-            m.put("confidence", ph.getPredictionAccuracy());
-            m.put("recommendedBuses", ph.getRecommendedBuses());
-            m.put("status", ph.getRecommendationStatus());
-            result.add(m);
-        }
-        System.out.println("API RESPONSE [/predictions]: " + result);
-        return result;
-    }
-
-    // Prediction History Comparison Endpoint
-    @GetMapping("/prediction-history")
-    public List<PredictionHistory> getPredictionHistory() {
-        try {
-            predictionScheduler.generateAndStoreAllPredictions();
-        } catch (Exception e) {
-            System.err.println("Failed to trigger live prediction: " + e.getMessage());
-        }
-        List<PredictionHistory> hist = predictionHistoryRepository.findAll();
-        System.out.println("API RESPONSE [/prediction-history]: " + hist);
-        return hist;
     }
 
     // Raw Filtered Daily Analytics Endpoint

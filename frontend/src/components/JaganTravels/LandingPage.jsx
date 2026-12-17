@@ -1,9 +1,8 @@
 import { useState, useEffect, useContext } from "react";
 import { useNavigate } from "react-router-dom";
-import axios from "axios";
 import "./JaganTravels.css";
 import busImage from "../../assets/bus_image.png";
-import { API_BASE_URL } from "../../services/api.js";
+import { loginApi, signupApi } from "../../services/api.js";
 import { UserContext } from "../../context/UserContext.jsx";
 
 export default function LandingPage() {
@@ -55,20 +54,16 @@ export default function LandingPage() {
     }
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/api/auth/login`, {
-        email: loginData.mobile,
-        password: loginData.password,
-        role: loginRole.toUpperCase()
-      });
+      const data = await loginApi(loginData.mobile, loginData.password, loginRole);
 
-      if (response.data === "Invalid Credentials") {
+      if (data === "Invalid Credentials") {
         showAlert(`Invalid credentials or role! Please check your ${loginRole === "admin" ? "email" : "mobile/email"} and password.`);
-      } else if (response.data && typeof response.data === "object") {
-        showAlert(`Welcome back, ${response.data.name || response.data.fullName || "User"}! Login successful.`, () => {
+      } else if (data && typeof data === "object") {
+        showAlert(`Welcome back, ${data.name || data.fullName || "User"}! Login successful.`, () => {
           setLoginData({ mobile: "", password: "" });
-          localStorage.setItem("jt_current_user", JSON.stringify(response.data));
+          localStorage.setItem("jt_current_user", JSON.stringify(data));
           if (setLoggedInUser) {
-            setLoggedInUser(response.data);
+            setLoggedInUser(data);
           }
           navigate("/dashboard");
         });
@@ -100,15 +95,9 @@ export default function LandingPage() {
     const finalName = isCtrlAdmin ? "Admin" : signupData.name.trim();
 
     try {
-      const response = await axios.post(`${API_BASE_URL}/api/auth/register`, {
-        fullName: finalName,
-        mobile: finalMobile,
-        email: finalEmail,
-        password: signupData.password,
-        role: signupData.role.toUpperCase()
-      });
+      const data = await signupApi(finalName, finalEmail, finalMobile, signupData.password, signupData.role);
 
-      if (response.data === "Registration Successful") {
+      if (data === "Registration Successful") {
         showAlert("Sign up successful! Please log in.", () => {
           setLoginData({
             mobile: finalMobile,
@@ -116,10 +105,10 @@ export default function LandingPage() {
           });
           setFlipped(false);
         });
-      } else if (response.data === "Email already exists") {
+      } else if (data === "Email already exists") {
         showAlert("A user with this mobile number or email already exists.");
       } else {
-        showAlert(response.data || "Registration failed. Please try again.");
+        showAlert(data || "Registration failed. Please try again.");
       }
     } catch (error) {
       if (error.response && error.response.data === "Email already exists") {
