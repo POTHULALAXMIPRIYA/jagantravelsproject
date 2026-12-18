@@ -163,6 +163,7 @@ class ForecastEngine:
             "sr_vel3": {},
             "recent_dow_baseline": {},
             "festivals": [],
+            "has_db_festivals": False,
         }
         conn = self._pg_connection()
         if conn is None:
@@ -245,30 +246,75 @@ class ForecastEngine:
                     if cnt_days and int(cnt_days) >= 3 and avg_s and float(avg_s) > 0:
                         overlay["recent_dow_baseline"][(self._norm_city(src), self._norm_city(dst), int(dow_py))] = float(avg_s)
 
-                # 5. Editable festivals from PostgreSQL
+                # 5. Editable festivals & events from PostgreSQL (supports multi-day, route scope, pilgrimages & strikes)
+                cur.execute("SELECT COUNT(*) FROM festival_calendar")
+                total_db_fests = int(cur.fetchone()[0] or 0)
+                overlay["has_db_festivals"] = total_db_fests > 0
+
                 cur.execute(
                     """
-                    SELECT festival_name, festival_type, festival_date, COALESCE(demand_increase_percentage, 20)
+                    SELECT festival_name,
+                           COALESCE(festival_type, 'Festival'),
+                           festival_date,
+                           COALESCE(end_date, festival_date),
+                           COALESCE(demand_increase_percentage, 20),
+                           COALESCE(dynamic_price_percentage, 0),
+                           COALESCE(route_code, 'ALL')
                     FROM festival_calendar
-                    WHERE festival_date BETWEEN %s AND %s
+                    WHERE COALESCE(is_active, TRUE) = TRUE
+                      AND festival_date <= %s
+                      AND COALESCE(end_date, festival_date) >= %s
                     """,
-                    (start_d - timedelta(days=5), end_d + timedelta(days=5)),
+                    (end_d + timedelta(days=5), start_d - timedelta(days=5)),
                 )
-                for fname, ftype, fdate, pct in cur.fetchall():
-                    imp = "high" if pct >= 25 else ("medium" if pct >= 12 else "low")
-                    overlay["festivals"].append((str(fname), imp, fdate, fdate))
+                for fname, ftype, fdate, fend, pct, price_pct, rcode in cur.fetchall():
+                    pct_val = int(pct or 0)
+                    imp = "high" if abs(pct_val) >= 25 else ("medium" if abs(pct_val) >= 12 else "low")
+                    overlay["festivals"].append({
+                        "name": str(fname),
+                        "type": str(ftype or "Festival"),
+                        "impact": imp,
+                        "start": fdate,
+                        "end": fend or fdate,
+                        "demand_pct": pct_val,
+                        "price_pct": int(price_pct or 0),
+                        "route_code": str(rcode or "ALL").strip().upper(),
+                        "is_db": True,
+                    })
         except Exception:
             pass
         finally:
             conn.close()
         return overlay
 
-    def _festival_info(self, target_d: date, db_fests: list) -> dict:
+    def _festival_info(self, target_d: date, route_id: str, overlay: dict) -> dict:
+        use_db_only = bool(overlay.get("has_db_festivals")) and target_d.year >= 2026
+        candidates = []
+        rid_upper = (route_id or "ALL").strip().upper()
+        for ev in overlay.get("festivals", []):
+            rc = ev.get("route_code", "ALL")
+            if rc in ("ALL", rid_upper):
+                candidates.append(ev)
+
+        if not use_db_only:
+            for name, imp, sd, ed in self.festivals:
+                candidates.append({
+                    "name": name,
+                    "type": "Festival",
+                    "impact": imp,
+                    "start": sd,
+                    "end": ed,
+                    "demand_pct": 25 if imp == "high" else (15 if imp == "medium" else 8),
+                    "price_pct": 0,
+                    "route_code": "ALL",
+                    "is_db": False,
+                })
+
         best_dist = 99
         best_signed = 99
-        best_name = ""
-        best_impact = "none"
-        for name, imp, sd, ed in (self.festivals + db_fests):
+        best_ev = None
+        for ev in candidates:
+            sd, ed = ev["start"], ev["end"]
             if sd <= target_d <= ed:
                 signed, dist = 0, 0
             elif target_d < sd:
@@ -278,20 +324,66 @@ class ForecastEngine:
                 signed = (target_d - ed).days
                 dist = abs(signed)
             if dist <= 3:
-                if (dist < best_dist) or (dist == best_dist and IMPACT_CODE.get(imp, 1) > IMPACT_CODE.get(best_impact, 0)):
+                ev_spec = 1 if ev.get("route_code", "ALL") != "ALL" else 0
+                best_spec = 1 if (best_ev and best_ev.get("route_code", "ALL") != "ALL") else 0
+                ev_rank = (dist, -ev_spec, -IMPACT_CODE.get(ev["impact"], 1))
+                best_rank = (best_dist, -best_spec, -IMPACT_CODE.get(best_ev["impact"], 0)) if best_ev else (999, 0, 0)
+                if ev_rank < best_rank:
                     best_dist = dist
                     best_signed = signed
-                    best_name = name
-                    best_impact = imp if imp in IMPACT_CODE else "medium"
+                    best_ev = ev
+
+        if not best_ev:
+            return {
+                "festival_name": None,
+                "festival_type": None,
+                "days_from_festival": 99,
+                "festival_impact": "none",
+                "festival_impact_code": 0,
+                "is_pre_festival": 0,
+                "is_festival_day": 0,
+                "is_post_festival": 0,
+                "is_festival_window": 0,
+                "pilgrimage_active": 0,
+                "custom_demand_pct": None,
+                "is_db_event": False,
+            }
+
+        demand_pct = int(best_ev.get("demand_pct", 0))
+        is_strike = demand_pct < 0 or "strike" in best_ev["type"].lower()
+        is_pilgrimage = 1 if "pilgrimage" in best_ev["type"].lower() else 0
+
+        # Do not feed negative strikes as positive holiday signals into LightGBM
+        if is_strike:
+            return {
+                "festival_name": best_ev["name"],
+                "festival_type": best_ev["type"],
+                "days_from_festival": int(best_signed),
+                "festival_impact": "disruption",
+                "festival_impact_code": 0,
+                "is_pre_festival": 0,
+                "is_festival_day": 0,
+                "is_post_festival": 0,
+                "is_festival_window": 0,
+                "pilgrimage_active": 0,
+                "custom_demand_pct": demand_pct,
+                "is_db_event": bool(best_ev.get("is_db")),
+            }
+
+        imp = best_ev["impact"] if best_ev["impact"] in IMPACT_CODE else "medium"
         return {
-            "festival_name": best_name or None,
+            "festival_name": best_ev["name"],
+            "festival_type": best_ev["type"],
             "days_from_festival": int(best_signed),
-            "festival_impact": best_impact if best_name else "none",
-            "festival_impact_code": IMPACT_CODE.get(best_impact, 0) if best_name else 0,
+            "festival_impact": imp,
+            "festival_impact_code": IMPACT_CODE.get(imp, 1),
             "is_pre_festival": 1 if -3 <= best_signed <= -1 else 0,
             "is_festival_day": 1 if best_signed == 0 else 0,
             "is_post_festival": 1 if 1 <= best_signed <= 3 else 0,
             "is_festival_window": 1 if best_dist <= 3 else 0,
+            "pilgrimage_active": is_pilgrimage,
+            "custom_demand_pct": demand_pct if best_ev.get("is_db") else None,
+            "is_db_event": bool(best_ev.get("is_db")),
         }
 
     def _find_last_year_ref(self, route_id: str, target_d: date) -> tuple[Optional[dict], Optional[str]]:
@@ -383,7 +475,7 @@ class ForecastEngine:
                 else:
                     pace_ly = np.nan
 
-                finfo = self._festival_info(doj_d, overlay["festivals"])
+                finfo = self._festival_info(doj_d, rid, overlay)
                 is_weekend = 1 if dow >= 4 else 0
                 is_long_weekend = 1 if (finfo["is_festival_window"] == 1 and dow in (3, 4, 5, 6, 0)) else 0
                 doy = doj_d.timetuple().tm_yday
@@ -412,7 +504,7 @@ class ForecastEngine:
                     "is_festival_day": finfo["is_festival_day"],
                     "is_post_festival": finfo["is_post_festival"],
                     "is_festival_window": finfo["is_festival_window"],
-                    "pilgrimage_active": 0,
+                    "pilgrimage_active": finfo["pilgrimage_active"],
                     "srcid_region": rmeta["srcid_region"],
                     "destid_region": rmeta["destid_region"],
                 })
@@ -435,6 +527,8 @@ class ForecastEngine:
                     "paceSource": pace_source,
                     "isWeekend": bool(is_weekend),
                     "festivalName": finfo["festival_name"],
+                    "festivalType": finfo["festival_type"],
+                    "customDemandPct": finfo["custom_demand_pct"],
                     "daysFromFestival": finfo["days_from_festival"] if finfo["festival_name"] else None,
                     "festivalImpact": finfo["festival_impact"] if finfo["festival_name"] else None,
                 })
@@ -450,9 +544,22 @@ class ForecastEngine:
         raw_mult = np.clip(self.model.predict(X[self.all_features]), 0.35, 3.50)
 
         results = []
+        shoulder_decay = {0: 1.0, 1: 0.50, 2: 0.25, 3: 0.12}
         for idx, meta in enumerate(meta_rows):
             feat = feature_rows[idx]
             mult = float(raw_mult[idx])
+
+            custom_pct = meta.get("customDemandPct")
+            d_off = meta.get("daysFromFestival")
+            if custom_pct is not None and d_off is not None:
+                dist_days = abs(int(d_off))
+                weight = shoulder_decay.get(dist_days, 0.0)
+                if custom_pct < 0 and dist_days <= 1:
+                    mult = max(0.20, mult * (1.0 + (custom_pct / 100.0) * (1.0 if dist_days == 0 else 0.45)))
+                elif custom_pct > 0 and weight > 0:
+                    target_mult = 1.0 + (custom_pct / 100.0) * weight
+                    mult = max(mult, target_mult)
+
             pred = int(max(meta["bookedSoFar"], round(mult * meta["baselinePassengers"])))
             ly = meta["lastYearPassengers"]
             vs_ly_pct = round(100.0 * (pred - ly) / max(1, ly), 1)
@@ -465,12 +572,17 @@ class ForecastEngine:
             reasons = []
             day_full = meta.get("dayOfWeekFull", meta["dayOfWeek"])
             if meta["festivalName"]:
-                d_off = meta["daysFromFestival"]
-                if d_off < 0:
+                if custom_pct is not None and custom_pct < 0:
+                    if d_off == 0:
+                        reasons.append(f"{meta['festivalName']} ({custom_pct}% expected demand)")
+                    else:
+                        reasons.append(f"{meta['festivalName']} disruption window ({custom_pct}%)")
+                elif d_off < 0:
                     d_abs = abs(d_off)
                     reasons.append(f"{meta['festivalName']} in {d_abs} {'day' if d_abs == 1 else 'days'} (pre-festival rush)")
                 elif d_off == 0:
-                    reasons.append(f"{meta['festivalName']} Day")
+                    extra = f" (+{custom_pct}% expected)" if custom_pct and custom_pct > 0 else ""
+                    reasons.append(f"{meta['festivalName']} Day{extra}")
                 else:
                     reasons.append(f"{meta['festivalName']} return travel ({d_off} {'day' if d_off == 1 else 'days'} after)")
             if meta["isWeekend"]:

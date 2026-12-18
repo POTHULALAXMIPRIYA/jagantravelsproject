@@ -28,6 +28,12 @@ public class BookingIntent {
 
     private Integer availableBusCount;
 
+    @Column(name = "open_seats_at_search")
+    private Integer openSeatsAtSearch;
+
+    @Column(name = "sold_out_search")
+    private Boolean soldOutSearch = Boolean.FALSE;
+
     private Boolean bookingCompleted;
 
     private Long selectedBusId;
@@ -114,6 +120,22 @@ public class BookingIntent {
 
     public void setAvailableBusCount(Integer availableBusCount) {
         this.availableBusCount = availableBusCount;
+    }
+
+    public Integer getOpenSeatsAtSearch() {
+        return openSeatsAtSearch;
+    }
+
+    public void setOpenSeatsAtSearch(Integer openSeatsAtSearch) {
+        this.openSeatsAtSearch = openSeatsAtSearch;
+    }
+
+    public Boolean getSoldOutSearch() {
+        return soldOutSearch;
+    }
+
+    public void setSoldOutSearch(Boolean soldOutSearch) {
+        this.soldOutSearch = soldOutSearch;
     }
 
     public Boolean getBookingCompleted() {

@@ -3,10 +3,14 @@ package com.jagan.service;
 import com.jagan.dto.FestivalResponse;
 import com.jagan.dto.PricingContextDTO;
 import com.jagan.entity.Bus;
+import com.jagan.entity.ManualPriceLock;
 import com.jagan.entity.PricingRuleConfig;
 import com.jagan.entity.PricingHistoryLog;
+import com.jagan.entity.RouteMaster;
+import com.jagan.repository.ManualPriceLockRepository;
 import com.jagan.repository.PricingRuleConfigRepository;
 import com.jagan.repository.PricingHistoryLogRepository;
+import com.jagan.repository.RouteMasterRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
@@ -32,6 +36,12 @@ public class PricingService {
     @Autowired
     private PricingHistoryLogRepository pricingHistoryLogRepository;
 
+    @Autowired(required = false)
+    private RouteMasterRepository routeMasterRepository;
+
+    @Autowired(required = false)
+    private ManualPriceLockRepository manualPriceLockRepository;
+
     public FareBreakdown calculateFare(Bus bus, String travelDate, LocalTime boardingTime) {
         return calculateFare(bus, travelDate, boardingTime, new PricingContextDTO());
     }
@@ -40,9 +50,32 @@ public class PricingService {
         double baseFare = bus.getFare();
         LocalDate date = parseDate(travelDate);
 
+        // Feature 6: Manual Price Lock overrides auto rules when active for this bus & date
+        if (manualPriceLockRepository != null && bus.getId() != null && bus.getId() > 0) {
+            try {
+                java.util.Optional<ManualPriceLock> lockOpt =
+                        manualPriceLockRepository.findByBusIdAndJourneyDateAndActiveTrue(bus.getId(), date);
+                if (lockOpt.isPresent()) {
+                    ManualPriceLock lock = lockOpt.get();
+                    double lockedFare = Math.round(lock.getLockedFare());
+                    String lockReason = "Manual Price Lock: ₹" + Math.round(lockedFare)
+                            + (lock.getReason() != null && !lock.getReason().isBlank() ? " (" + lock.getReason() + ")" : "");
+                    return new FareBreakdown(baseFare, 0.0, 0.0, lockedFare, lockReason,
+                            50.0, 0.0, false, 0.0, 0.0, 0.0, 0.0);
+                }
+            } catch (Exception ignored) {
+            }
+        }
+
+        // Fetch Route-Wise Limits & Auto Rules if configured on route_master
+        RouteMaster matchedRouteRule = resolveRouteRule(bus.getSource(), bus.getDestination());
+        boolean routeAutoEnabled = matchedRouteRule == null || !Boolean.FALSE.equals(matchedRouteRule.getAutoRulesEnabled());
+
         // Fetch Rule Configurations from DB for Admin Rules
         boolean earlyBirdActive = getRuleActive("Early Bird Discounts", true);
-        double earlyBirdConfigPct = getRulePct("Early Bird Discounts", 20.0);
+        double earlyBirdConfigPct = matchedRouteRule != null && matchedRouteRule.getEarlyBirdDiscountPct() != null
+                ? matchedRouteRule.getEarlyBirdDiscountPct()
+                : getRulePct("Early Bird Discounts", 20.0);
 
         boolean groupActive = getRuleActive("Group Booking Discounts", true);
         double groupConfigPct = getRulePct("Group Booking Discounts", 15.0);
@@ -54,7 +87,9 @@ public class PricingService {
         double seasonalConfigPct = getRulePct("Seasonal Pricing", 15.0);
 
         boolean lowOccupancyActive = getRuleActive("Low Occupancy Discounts", true);
-        double lowOccupancyConfigPct = getRulePct("Low Occupancy Discounts", 20.0);
+        double lowOccupancyConfigPct = matchedRouteRule != null && matchedRouteRule.getLowLoadDiscountPct() != null
+                ? matchedRouteRule.getLowLoadDiscountPct()
+                : getRulePct("Low Occupancy Discounts", 20.0);
 
         boolean demandScoreActive = getRuleActive("Demand Score Pricing", true);
         double demandScoreConfigPct = getRulePct("Demand Score Pricing", 10.0);
@@ -64,6 +99,10 @@ public class PricingService {
 
         boolean flashSaleActive = getRuleActive("Flash Sales", true);
         double flashSaleConfigPct = getRulePct("Flash Sales", 25.0);
+
+        double routeScarcityPct = matchedRouteRule != null && matchedRouteRule.getScarcitySurgePct() != null
+                ? matchedRouteRule.getScarcitySurgePct()
+                : 15.0;
 
         List<String> surgesApplied = new ArrayList<>();
         List<String> discountsApplied = new ArrayList<>();
@@ -118,12 +157,22 @@ public class PricingService {
             }
         }
 
-        // 5. Time-Based Pricing (Existing Zone System)
+        // 5. Time-Based Pricing & Per-Date Seat Capacity
         double timeDiscountVal = 0.0;
         LocalDate today = LocalDate.now();
-        int availableSeats = bus.getAvailableSeats();
-        int totalSeats = bus.getTotalSeats() > 0 ? bus.getTotalSeats() : 36;
-        double occupancyRate = (double)(totalSeats - availableSeats) / totalSeats;
+        int totalSeats = context.getTotalSeatsForDate() != null && context.getTotalSeatsForDate() > 0
+                ? context.getTotalSeatsForDate()
+                : (bus.getTotalSeats() > 0 ? bus.getTotalSeats() : 36);
+        int availableSeats;
+        if (context.getAvailableSeatsForDate() != null) {
+            availableSeats = Math.max(0, context.getAvailableSeatsForDate());
+        } else if (context.getOccupancyPercentage() != null) {
+            int bookedFromPct = (int) Math.round((context.getOccupancyPercentage() / 100.0) * totalSeats);
+            availableSeats = Math.max(0, totalSeats - bookedFromPct);
+        } else {
+            availableSeats = Math.max(0, bus.getAvailableSeats());
+        }
+        double occupancyRate = (double) (totalSeats - availableSeats) / totalSeats;
         double occupancyPercentageVal = occupancyRate * 100.0;
 
         if (date.isEqual(today) && availableSeats > 10) {
@@ -205,17 +254,26 @@ public class PricingService {
             totalSurgePct += seasonalPct;
         }
 
-        // 9. Seat Scarcity Pricing
+        // 9. Seat Scarcity Pricing (Route-Aware % + Scarcity Curve)
         double seatSurcharge = 0.0;
-        if (availableSeats <= 2) {
-            seatSurcharge = 150.0;
-        } else if (availableSeats <= 5) {
-            seatSurcharge = 100.0;
-        } else if (availableSeats <= 10) {
-            seatSurcharge = 50.0;
-        }
-        if (seatSurcharge > 0) {
-            surgesApplied.add("Seat Scarcity Surcharge (₹" + Math.round(seatSurcharge) + ")");
+        if (routeAutoEnabled && routeScarcityPct > 0) {
+            double scarcityAppliedPct = 0.0;
+            if (availableSeats <= 2) {
+                scarcityAppliedPct = routeScarcityPct * 1.4;
+            } else if (availableSeats <= 5) {
+                scarcityAppliedPct = routeScarcityPct;
+            } else if (availableSeats <= 10) {
+                scarcityAppliedPct = routeScarcityPct * 0.4;
+            }
+            if (scarcityAppliedPct > 0) {
+                if (matchedRouteRule != null) {
+                    totalSurgePct += scarcityAppliedPct;
+                    surgesApplied.add("Seat Scarcity (" + availableSeats + " left, +" + Math.round(scarcityAppliedPct) + "%)");
+                } else {
+                    seatSurcharge = availableSeats <= 2 ? 150.0 : (availableSeats <= 5 ? 100.0 : 50.0);
+                    surgesApplied.add("Seat Scarcity Surcharge (₹" + Math.round(seatSurcharge) + ")");
+                }
+            }
         }
 
         // 10. Low Occupancy Discounts (Apply ONLY on normal days: Not weekend/festival/high-demand)
@@ -237,7 +295,7 @@ public class PricingService {
             isFlashSaleTriggered = true;
         }
 
-        if (lowOccupancyActive && !isWeekendDay && !isFestivalDay && !isHighDemandRoute && !isFlashSaleTriggered) {
+        if (routeAutoEnabled && lowOccupancyActive && !isWeekendDay && !isFestivalDay && !isHighDemandRoute && !isFlashSaleTriggered) {
             double lowOccupancyDiscountPct = 0.0;
             if (occupancyPercentageVal < 20.0) {
                 lowOccupancyDiscountPct = lowOccupancyConfigPct; // Default 20%
@@ -253,7 +311,7 @@ public class PricingService {
         }
 
         // 11. Early Bird Discounts
-        if (earlyBirdActive) {
+        if (routeAutoEnabled && earlyBirdActive && earlyBirdConfigPct > 0) {
             long daysBefore = ChronoUnit.DAYS.between(today, date);
             double earlyBirdDiscountPct = 0.0;
             if (daysBefore >= 60) {
@@ -323,42 +381,70 @@ public class PricingService {
         }
 
         // Calculate subtotal before flat surcharges
-        double rateModifier = 1.0 + (totalSurgePct / 100.0) - (totalDiscountPct / 100.0);
-        double modifiedFare = baseFare * rateModifier;
+        double effectiveBaseFare = (matchedRouteRule != null && matchedRouteRule.getBaseFareInr() != null && baseFare <= 0)
+                ? matchedRouteRule.getBaseFareInr()
+                : baseFare;
+        double rateModifier = routeAutoEnabled ? (1.0 + (totalSurgePct / 100.0) - (totalDiscountPct / 100.0)) : 1.0;
+        double modifiedFare = effectiveBaseFare * rateModifier;
 
         // Apply seat scarcity surcharge after percentage caps
-        double subFare = modifiedFare + seatSurcharge;
+        double subFare = modifiedFare + (routeAutoEnabled ? seatSurcharge : 0.0);
 
-        // Fare protection limits: min 70% of base fare, max 150% of base fare
-        double minLimit = baseFare * 0.70;
-        double maxLimit = baseFare * 1.50;
+        // Route-wise strict Fare Protection Bounds (fallback to 70%..150% if no RouteMaster rule)
+        double minLimit = (matchedRouteRule != null && matchedRouteRule.getMinFareInr() != null && matchedRouteRule.getMinFareInr() > 0)
+                ? matchedRouteRule.getMinFareInr()
+                : effectiveBaseFare * 0.70;
+        double maxLimit = (matchedRouteRule != null && matchedRouteRule.getMaxFareInr() != null && matchedRouteRule.getMaxFareInr() >= minLimit)
+                ? matchedRouteRule.getMaxFareInr()
+                : effectiveBaseFare * 1.50;
         double protectedFare = Math.min(maxLimit, Math.max(minLimit, subFare));
         double finalFare = Math.round(protectedFare);
 
         // Build Explanation
         List<String> explanationsList = new ArrayList<>();
-        if (!surgesApplied.isEmpty()) explanationsList.add("Surges: " + String.join(", ", surgesApplied));
-        if (!discountsApplied.isEmpty()) explanationsList.add("Discounts: " + String.join(", ", discountsApplied));
-        if (seatSurcharge > 0) explanationsList.add("Surcharge: +₹" + Math.round(seatSurcharge));
+        if (matchedRouteRule != null && !routeAutoEnabled) {
+            explanationsList.add("Fixed Base Fare (" + matchedRouteRule.getRouteCode() + " auto-rules paused)");
+        } else {
+            if (!surgesApplied.isEmpty()) explanationsList.add("Surges: " + String.join(", ", surgesApplied));
+            if (!discountsApplied.isEmpty()) explanationsList.add("Discounts: " + String.join(", ", discountsApplied));
+            if (seatSurcharge > 0) explanationsList.add("Surcharge: +₹" + Math.round(seatSurcharge));
+            if (matchedRouteRule != null && subFare > maxLimit) {
+                explanationsList.add("Capped at Route Max ₹" + Math.round(maxLimit));
+            } else if (matchedRouteRule != null && subFare < minLimit) {
+                explanationsList.add("Protected at Route Min ₹" + Math.round(minLimit));
+            }
+        }
         String pricingReason = explanationsList.isEmpty() ? "Standard Price" : String.join(" | ", explanationsList);
 
-        // Audit Log Writing (Skip if it's an admin simulation mode to avoid database pollution)
+        // Audit Log Writing (Skip simulation & duplicate unchanged fares so history stays readable)
         if (context.getAdminSimulationStatus() == null || !context.getAdminSimulationStatus()) {
             try {
-                PricingHistoryLog log = new PricingHistoryLog();
-                log.setBusId(bus.getId());
-                log.setBusName(bus.getBusName());
-                log.setRoute(bus.getSource() + " - " + bus.getDestination());
-                log.setTravelDate(travelDate);
-                log.setBaseFare(baseFare);
-                log.setOccupancyPercentage(occupancyPercentageVal);
-                log.setDemandScore(demandScoreVal);
-                log.setVelocityRatio(velocityRatioVal);
-                log.setAppliedSurges(String.join(", ", surgesApplied));
-                log.setAppliedDiscounts(String.join(", ", discountsApplied));
-                log.setFinalFare(finalFare);
-                log.setPricingTimestamp(LocalDateTime.now());
-                pricingHistoryLogRepository.save(log);
+                List<PricingHistoryLog> lastList = bus.getId() != null
+                        ? pricingHistoryLogRepository.findTop1ByBusIdAndTravelDateOrderByPricingTimestampDescIdDesc(bus.getId(), travelDate)
+                        : java.util.Collections.emptyList();
+                PricingHistoryLog lastEntry = (lastList != null && !lastList.isEmpty()) ? lastList.get(0) : null;
+                boolean unchanged = lastEntry != null && lastEntry.getFinalFare() != null
+                        && Math.abs(lastEntry.getFinalFare() - finalFare) < 0.5;
+                if (!unchanged) {
+                    PricingHistoryLog log = new PricingHistoryLog();
+                    log.setBusId(bus.getId());
+                    log.setBusName(bus.getBusName());
+                    log.setRoute(bus.getSource() + " - " + bus.getDestination());
+                    log.setTravelDate(travelDate);
+                    log.setBaseFare(baseFare);
+                    log.setPreviousFare(lastEntry != null ? lastEntry.getFinalFare() : baseFare);
+                    log.setOccupancyPercentage(occupancyPercentageVal);
+                    log.setDemandScore(demandScoreVal);
+                    log.setVelocityRatio(velocityRatioVal);
+                    log.setAppliedSurges(String.join(", ", surgesApplied));
+                    log.setAppliedDiscounts(String.join(", ", discountsApplied));
+                    log.setFinalFare(finalFare);
+                    log.setChangeType("AUTO_RULE");
+                    log.setChangeReason(pricingReason);
+                    log.setChangedBy("Auto Pricing");
+                    log.setPricingTimestamp(LocalDateTime.now());
+                    pricingHistoryLogRepository.save(log);
+                }
             } catch (Exception logErr) {
                 System.err.println("Failed to log pricing history audit: " + logErr.getMessage());
             }
@@ -368,6 +454,25 @@ public class PricingService {
         double timeDiscount = Math.round(baseFare * timeDiscountVal / 100.0);
 
         return new FareBreakdown(baseFare, totalSurgePct, totalDiscountPct, finalFare, pricingReason, demandScoreVal, velocityRatioVal, isFlashSaleTriggered, festivalIncrease, weekendIncrease, timeDiscount, seatSurcharge);
+    }
+
+    private RouteMaster resolveRouteRule(String source, String destination) {
+        if (routeMasterRepository == null || source == null || destination == null) {
+            return null;
+        }
+        try {
+            List<RouteMaster> active = routeMasterRepository.findByActiveTrueOrderByRouteCodeAsc();
+            if (active != null) {
+                for (RouteMaster rm : active) {
+                    if (FleetService.sameCity(rm.getOriginCity(), source)
+                            && FleetService.sameCity(rm.getDestinationCity(), destination)) {
+                        return rm;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
     }
 
     private boolean getRuleActive(String ruleName, boolean defaultVal) {

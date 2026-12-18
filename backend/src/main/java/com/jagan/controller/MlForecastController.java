@@ -160,13 +160,23 @@ public class MlForecastController {
                 String festName = null;
                 Integer dOff = null;
                 for (FestivalCalendar fc : allFests) {
-                    if (fc.getFestivalDate() != null) {
-                        long diff = java.time.temporal.ChronoUnit.DAYS.between(fc.getFestivalDate(), d);
-                        if (Math.abs(diff) <= 3) {
-                            festName = fc.getFestivalName();
-                            dOff = (int) diff;
-                            break;
-                        }
+                    if (Boolean.FALSE.equals(fc.getIsActive()) || fc.getFestivalDate() == null) continue;
+                    String rc = fc.getRouteCode();
+                    if (rc != null && !rc.isBlank() && !"ALL".equalsIgnoreCase(rc) && !rc.equalsIgnoreCase(rm.getRouteCode())) continue;
+                    LocalDate fStart = fc.getFestivalDate();
+                    LocalDate fEnd = fc.getEndDate() != null ? fc.getEndDate() : fStart;
+                    long diff;
+                    if (!d.isBefore(fStart) && !d.isAfter(fEnd)) {
+                        diff = 0;
+                    } else if (d.isBefore(fStart)) {
+                        diff = -java.time.temporal.ChronoUnit.DAYS.between(d, fStart);
+                    } else {
+                        diff = java.time.temporal.ChronoUnit.DAYS.between(fEnd, d);
+                    }
+                    if (Math.abs(diff) <= 3) {
+                        festName = fc.getFestivalName();
+                        dOff = (int) diff;
+                        break;
                     }
                 }
 

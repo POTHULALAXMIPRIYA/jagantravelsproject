@@ -20,6 +20,8 @@ public class PricingContextDTO {
     private Boolean adminSimulationStatus = false;
     private Map<String, Boolean> pricingRuleStatuses;
     private String simulationMode;
+    private Integer availableSeatsForDate;
+    private Integer totalSeatsForDate;
 
     public PricingContextDTO() {}
 
@@ -157,5 +159,21 @@ public class PricingContextDTO {
 
     public void setSimulationMode(String simulationMode) {
         this.simulationMode = simulationMode;
+    }
+
+    public Integer getAvailableSeatsForDate() {
+        return availableSeatsForDate;
+    }
+
+    public void setAvailableSeatsForDate(Integer availableSeatsForDate) {
+        this.availableSeatsForDate = availableSeatsForDate;
+    }
+
+    public Integer getTotalSeatsForDate() {
+        return totalSeatsForDate;
+    }
+
+    public void setTotalSeatsForDate(Integer totalSeatsForDate) {
+        this.totalSeatsForDate = totalSeatsForDate;
     }
 }

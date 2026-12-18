@@ -80,22 +80,6 @@ public class TravelInsightsController {
                 );
     }
 
-    @GetMapping("/preferred-boarding/{fromCity}/{toCity}")
-    public String getPreferredBoardingForRouteLegacy(
-            @PathVariable String fromCity,
-            @PathVariable String toCity) {
-
-        return "";
-    }
-
-    @GetMapping("/preferred-dropping/{fromCity}/{toCity}")
-    public String getPreferredDroppingForRouteLegacy(
-            @PathVariable String fromCity,
-            @PathVariable String toCity) {
-
-        return "";
-    }
-
     // MOST VISITED CITIES
 
     @GetMapping("/most-visited-cities/{userId}")

@@ -5,11 +5,12 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.stereotype.Repository;
 
 import java.time.LocalDate;
-import java.util.Optional;
+import java.util.List;
 
 @Repository
 public interface FestivalCalendarRepository extends JpaRepository<FestivalCalendar, Long> {
 
-    java.util.List<FestivalCalendar> findByFestivalDate(LocalDate festivalDate);
+    List<FestivalCalendar> findByFestivalDate(LocalDate festivalDate);
 
+    List<FestivalCalendar> findAllByOrderByFestivalDateAscIdAsc();
 }

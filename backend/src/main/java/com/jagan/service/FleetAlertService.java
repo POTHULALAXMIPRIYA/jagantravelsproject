@@ -78,6 +78,7 @@ public class FleetAlertService {
                     ? ((Number) f.get("daysFromFestival")).intValue() : null;
             int bookedSoFar = ((Number) f.getOrDefault("bookedSoFar", 0)).intValue();
 
+            int busGap = f.get("busGap") instanceof Number ? ((Number) f.get("busGap")).intValue() : 0;
             int diffSeats = pred - cap;
             double occPct = cap > 0 ? Math.round(1000.0 * pred / cap) / 10.0 : 0.0;
 
@@ -85,11 +86,12 @@ public class FleetAlertService {
             int busDelta = 0;
             String priority = "MEDIUM";
 
-            // Trigger 1: Extra Bus needed (at least 16 seats short, or festival day over capacity)
-            if (diffSeats >= 16 || (festName != null && diffSeats > 0)) {
+            // Trigger 1: Extra Bus whenever forecast exceeds planned seats (matches Forecast "Days Short on Seats")
+            if (diffSeats > 0 || busGap > 0) {
                 alertType = "ADD_BUS";
-                busDelta = Math.max(1, (int) Math.ceil((double) diffSeats / Math.max(1, seatsPerBus)));
-                priority = diffSeats >= 40 ? "HIGH" : "MEDIUM";
+                int computedDelta = (int) Math.ceil((double) Math.max(1, diffSeats) / Math.max(1, seatsPerBus));
+                busDelta = Math.max(1, Math.max(busGap, computedDelta));
+                priority = diffSeats >= 40 ? "HIGH" : ((diffSeats >= 16 || festName != null) ? "MEDIUM" : "LOW");
             }
             // Trigger 2: Reduce Bus (projected occupancy < 60% & at least 48 spare seats, keeping >= 2 buses)
             else if (scheduledBuses > 2 && occPct < 60.0 && (-diffSeats) >= 48) {

@@ -24,6 +24,9 @@ public class FleetController {
     @Autowired
     private FleetAlertService fleetAlertService;
 
+    @Autowired
+    private com.jagan.service.MissedDemandService missedDemandService;
+
     @GetMapping("/routes")
     public List<RouteMaster> getRoutes() {
         return fleetService.getAllRoutes();
@@ -133,5 +136,41 @@ public class FleetController {
         } catch (Exception ex) {
             return ResponseEntity.badRequest().body(Map.of("message", "Could not apply alert decision: " + ex.getMessage()));
         }
+    }
+
+    @GetMapping("/missed-demand")
+    public Map<String, Object> getMissedDemandReport(
+            @RequestParam(defaultValue = "ALL") String routeId,
+            @RequestParam(defaultValue = "14") int days,
+            @RequestParam(required = false) String startDate,
+            @RequestParam(defaultValue = "ALL") String mode) {
+        LocalDate parsed = (startDate != null && !startDate.isBlank()) ? LocalDate.parse(startDate) : null;
+        return missedDemandService.getMissedDemandReport(routeId, days, parsed, mode);
+    }
+
+    @PostMapping("/missed-demand/dispatch")
+    public ResponseEntity<?> dispatchFromMissedDemand(@RequestBody Map<String, Object> payload) {
+        try {
+            return ResponseEntity.ok(missedDemandService.dispatchExtraBus(payload));
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", ex.getMessage()));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Could not dispatch extra bus: " + ex.getMessage()));
+        }
+    }
+
+    @PostMapping("/missed-demand/simulate-poc")
+    public ResponseEntity<?> simulatePocMissedDemand(@RequestParam(required = false) String startDate) {
+        try {
+            LocalDate parsed = (startDate != null && !startDate.isBlank()) ? LocalDate.parse(startDate) : null;
+            return ResponseEntity.ok(missedDemandService.simulatePocSoldOutSearches(parsed));
+        } catch (Exception ex) {
+            return ResponseEntity.badRequest().body(Map.of("message", "Could not simulate demo searches: " + ex.getMessage()));
+        }
+    }
+
+    @DeleteMapping("/missed-demand/demo")
+    public Map<String, Object> clearDemoMissedDemand() {
+        return missedDemandService.clearDemoSearches();
     }
 }
