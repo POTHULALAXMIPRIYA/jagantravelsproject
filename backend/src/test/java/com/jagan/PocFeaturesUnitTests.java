@@ -8,6 +8,7 @@ import com.jagan.repository.*;
 import com.jagan.service.FestivalService;
 import com.jagan.service.FleetAlertService;
 import com.jagan.service.FleetService;
+import com.jagan.service.FrequencyOfferService;
 import com.jagan.service.MissedDemandService;
 import com.jagan.service.PredictionEngine;
 import com.jagan.service.PriceLockService;
@@ -46,6 +47,8 @@ class PocFeaturesUnitTests {
     @Mock private ManualPriceLockRepository manualPriceLockRepository;
     @Mock private PredictionEngine predictionEngine;
     @Mock private FleetAlertDecisionRepository decisionRepository;
+    @Mock private FrequencyOfferRepository frequencyOfferRepository;
+    @Mock private UserRepository userRepository;
 
     @InjectMocks
     private FleetService fleetService;
@@ -59,6 +62,7 @@ class PocFeaturesUnitTests {
     private PricingService pricingService;
     private PriceLockService priceLockService;
     private DynamicPricingController dynamicPricingController;
+    private FrequencyOfferService frequencyOfferService;
 
     @BeforeEach
     void setUp() {
@@ -102,6 +106,12 @@ class PocFeaturesUnitTests {
         ReflectionTestUtils.setField(dynamicPricingController, "pricingService", pricingService);
         ReflectionTestUtils.setField(dynamicPricingController, "routeMasterRepository", routeMasterRepository);
         ReflectionTestUtils.setField(dynamicPricingController, "priceLockService", priceLockService);
+
+        frequencyOfferService = new FrequencyOfferService();
+        ReflectionTestUtils.setField(frequencyOfferService, "offerRepository", frequencyOfferRepository);
+        ReflectionTestUtils.setField(frequencyOfferService, "bookingRepository", bookingRepository);
+        ReflectionTestUtils.setField(frequencyOfferService, "userRepository", userRepository);
+        ReflectionTestUtils.setField(frequencyOfferService, "routeMasterRepository", routeMasterRepository);
     }
 
     // ---------- Feature 7: FleetService tests ----------
@@ -763,5 +773,97 @@ class PocFeaturesUnitTests {
         List<PricingHistoryLog> locksOnly = priceLockService.getPriceHistory("MANUAL_LOCK", null, "2026-12-25", "competitor");
         assertEquals(1, locksOnly.size());
         assertEquals("Jagan AC Sleeper", locksOnly.get(0).getBusName());
+    }
+
+    // ---------- Booking-Frequency Offers tests ----------
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void testFrequencyOffersFirstTimeRepeatAndWinBackEligibility() {
+        FrequencyOffer welcome = new FrequencyOffer();
+        welcome.setId(1L);
+        welcome.setOfferCode("WELCOME100");
+        welcome.setTitle("First Ride Welcome");
+        welcome.setRuleType("FIRST_TIME");
+        welcome.setMinTotalTrips(0);
+        welcome.setMaxTotalTrips(0);
+        welcome.setDiscountType("FLAT");
+        welcome.setDiscountValue(100.0);
+        welcome.setMinFareInr(500.0);
+        welcome.setActive(true);
+
+        FrequencyOffer freq3 = new FrequencyOffer();
+        freq3.setId(2L);
+        freq3.setOfferCode("FREQ3TRIP");
+        freq3.setTitle("Frequent Traveler Bonus");
+        freq3.setRuleType("RECENT_FREQUENCY");
+        freq3.setMinRecentTrips(3);
+        freq3.setLookbackDays(30);
+        freq3.setDiscountType("PERCENT");
+        freq3.setDiscountValue(10.0);
+        freq3.setMaxDiscountInr(150.0);
+        freq3.setMinFareInr(500.0);
+        freq3.setActive(true);
+
+        FrequencyOffer comeback = new FrequencyOffer();
+        comeback.setId(3L);
+        comeback.setOfferCode("COMEBACK150");
+        comeback.setTitle("Comeback Offer");
+        comeback.setRuleType("WIN_BACK");
+        comeback.setMinTotalTrips(1);
+        comeback.setLookbackDays(45);
+        comeback.setDiscountType("FLAT");
+        comeback.setDiscountValue(150.0);
+        comeback.setMinFareInr(500.0);
+        comeback.setActive(true);
+
+        when(frequencyOfferRepository.findByActiveTrueOrderByIdAsc())
+                .thenReturn(List.of(welcome, freq3, comeback));
+        when(frequencyOfferRepository.findByOfferCodeIgnoreCase("WELCOME100"))
+                .thenReturn(Optional.of(welcome));
+        when(frequencyOfferRepository.findByOfferCodeIgnoreCase("FREQ3TRIP"))
+                .thenReturn(Optional.of(freq3));
+        when(frequencyOfferRepository.findByOfferCodeIgnoreCase("COMEBACK150"))
+                .thenReturn(Optional.of(comeback));
+
+        // 1) User 10: 0 bookings -> only WELCOME100 unlocked
+        when(bookingRepository.findByUserId(10L)).thenReturn(Collections.emptyList());
+        Map<String, Object> firstUserOffers = frequencyOfferService.getUserOffers(10L, 1000.0, "Bengaluru", "Chennai");
+        List<Map<String, Object>> unlocked10 = (List<Map<String, Object>>) firstUserOffers.get("unlockedOffers");
+        assertEquals(1, unlocked10.size());
+        assertEquals("WELCOME100", unlocked10.get(0).get("offerCode"));
+        assertTrue((Boolean) frequencyOfferService.validateOfferCode(10L, "WELCOME100", 1000.0, null, null).get("valid"));
+        assertFalse((Boolean) frequencyOfferService.validateOfferCode(10L, "FREQ3TRIP", 1000.0, null, null).get("valid"));
+
+        // 2) User 20: 3 recent confirmed trips + 1 cancelled trip -> FREQ3TRIP unlocked, capped at 150
+        List<Booking> repeatBookings = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            Booking b = new Booking();
+            b.setUserId(20L);
+            b.setStatus("CONFIRMED");
+            b.setBookingTimestamp(java.time.LocalDateTime.now().minusDays(i * 3));
+            repeatBookings.add(b);
+        }
+        Booking cancelled = new Booking();
+        cancelled.setUserId(20L);
+        cancelled.setStatus("CANCELLED");
+        cancelled.setBookingTimestamp(java.time.LocalDateTime.now().minusDays(1));
+        repeatBookings.add(cancelled);
+
+        when(bookingRepository.findByUserId(20L)).thenReturn(repeatBookings);
+        Map<String, Object> repeatRes = frequencyOfferService.validateOfferCode(20L, "FREQ3TRIP", 2000.0, null, null);
+        assertTrue((Boolean) repeatRes.get("valid"));
+        assertEquals(150.0, ((Number) repeatRes.get("discountAmount")).doubleValue(), 0.01);
+        assertFalse((Boolean) frequencyOfferService.validateOfferCode(20L, "WELCOME100", 1000.0, null, null).get("valid"));
+
+        // 3) User 30: last trip was 60 days ago -> COMEBACK150 unlocked
+        Booking oldTrip = new Booking();
+        oldTrip.setUserId(30L);
+        oldTrip.setStatus("COMPLETED");
+        oldTrip.setBookingTimestamp(java.time.LocalDateTime.now().minusDays(60));
+        when(bookingRepository.findByUserId(30L)).thenReturn(List.of(oldTrip));
+        Map<String, Object> winBackRes = frequencyOfferService.validateOfferCode(30L, "COMEBACK150", 900.0, null, null);
+        assertTrue((Boolean) winBackRes.get("valid"));
+        assertEquals(150.0, ((Number) winBackRes.get("discountAmount")).doubleValue(), 0.01);
     }
 }

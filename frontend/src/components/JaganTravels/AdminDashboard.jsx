@@ -12,6 +12,7 @@ import FestivalCalendarPanel from "./FestivalCalendarPanel.jsx";
 import MissedDemandPanel from "./MissedDemandPanel.jsx";
 import RoutePricingRulesPanel from "./RoutePricingRulesPanel.jsx";
 import PriceLockAndHistoryPanel from "./PriceLockAndHistoryPanel.jsx";
+import OffersManagerPanel from "./OffersManagerPanel.jsx";
 
 const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
 
@@ -1710,6 +1711,18 @@ export default function AdminDashboard({ showAlert }) {
               </svg>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Missed Demand</span>
             </button>
+            <button
+              type="button"
+              className={`jt-admin-nav-btn ${adminTab === "offers" ? "active" : ""}`}
+              onClick={() => setAdminTab("offers")}
+              style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "offers" ? "#cf2e2e" : "#fff", color: adminTab === "offers" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                <line x1="7" y1="7" x2="7.01" y2="7"/>
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Frequency Offers</span>
+            </button>
           </div>
         </div>
 
@@ -2006,8 +2019,8 @@ export default function AdminDashboard({ showAlert }) {
                            );
                          })()}
                       </td>
-                      <td style={{ padding: "7px 8px", textAlign: "center", whiteSpace: "nowrap" }}>
-                        <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", gap: "3px" }}>
+                      <td style={{ padding: "7px 8px", textAlign: "center" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "4px" }}>
                           <button
                             type="button"
                             onClick={() => handleEditBusClick(bus)}
@@ -4214,6 +4227,64 @@ export default function AdminDashboard({ showAlert }) {
             fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
           }}
         />
+      )}
+
+      {adminTab === "offers" && (
+        <OffersManagerPanel showAlert={showAlert} />
+      )}
+
+      {adminTab === "dynamic-pricing" && (
+        <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px", animation: "fadeIn 0.3s ease-in-out" }}>
+          <div>
+            <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Time Period</label>
+            <select value={filterRange} onChange={(e) => setFilterRange(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600", outline: "none", background: "#fff" }}>
+              <option value="today">Today</option>
+              <option value="yesterday">Yesterday</option>
+              <option value="last7days">Last 7 Days</option>
+              <option value="last30days">Last 30 Days</option>
+              <option value="custom">Custom Range</option>
+            </select>
+          </div>
+
+          {filterRange === "custom" && (
+            <>
+              <div>
+                <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Start Date</label>
+                <input type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} style={{ width: "100%", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", boxSizing: "border-box" }} />
+              </div>
+              <div>
+                <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>End Date</label>
+                <input type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} style={{ width: "100%", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", boxSizing: "border-box" }} />
+              </div>
+            </>
+          )}
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Source City</label>
+            <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+              <option value="">All Sources</option>
+              {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Destination City</label>
+            <select value={filterDest} onChange={(e) => setFilterDest(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+              <option value="">All Destinations</option>
+              {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </div>
+
+          <div>
+            <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Bus Type</label>
+            <select value={filterBusType} onChange={(e) => setFilterBusType(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+              <option value="ALL">All Types</option>
+              <option value="Luxury Volvo">Luxury Volvo AC</option>
+              <option value="Sleeper">Sleeper</option>
+              <option value="Seater">Seater</option>
+            </select>
+          </div>
+        </div>
       )}
 
       {adminTab === "dynamic-pricing" && (() => {

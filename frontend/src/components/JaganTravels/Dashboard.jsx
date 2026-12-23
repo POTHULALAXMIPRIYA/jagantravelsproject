@@ -1148,6 +1148,30 @@ export default function Dashboard() {
   const [couponCode, setCouponCode] = useState("");
   const [appliedCoupon, setAppliedCoupon] = useState(null);
   const [couponError, setCouponError] = useState("");
+  const [userOffersData, setUserOffersData] = useState(null);
+
+  useEffect(() => {
+    let active = true;
+    const uid = loggedInUser?.id || loggedInUser?.userId;
+    const params = {};
+    const fareArg = selectedBusForSeats?.price || 1000;
+    const srcArg = selectedBusForSeats?.from || activeSearch?.from || null;
+    const destArg = selectedBusForSeats?.to || activeSearch?.to || null;
+    if (fareArg && fareArg > 0) params.fare = fareArg;
+    if (srcArg) params.source = srcArg;
+    if (destArg) params.destination = destArg;
+    const url = uid ? `/api/offers/user/${uid}` : `/api/offers/public`;
+    axios.get(url, { params })
+      .then((res) => {
+        if (active) setUserOffersData(res.data || null);
+      })
+      .catch((err) => {
+        console.warn("Could not load frequency offers:", err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [loggedInUser, myBookings.length, selectedBusForSeats, activeSearch, checkoutStep, profileSidebarTab]);
   const [selectedBookingForDetail, setSelectedBookingForDetail] = useState(null);
   const [selectedPaymentMode, setSelectedPaymentMode] = useState(null); 
   const [expandedCoupon, setExpandedCoupon] = useState(false);
@@ -1749,13 +1773,44 @@ Thank you for choosing Jagan Travels.`;
 
   const [activeOfferIndex, setActiveOfferIndex] = useState(0);
 
+  const carouselOffers = (() => {
+    const unlocked = Array.isArray(userOffersData?.unlockedOffers) ? userOffersData.unlockedOffers : [];
+    const locked = Array.isArray(userOffersData?.lockedOffers) ? userOffersData.lockedOffers : [];
+    const combined = [
+      ...unlocked.map((o) => ({
+        code: o.offerCode,
+        discount: o.discountLabel || `₹${Math.round(o.discountPreview || 0)} OFF`,
+        title: `${o.title} · Unlocked`,
+        desc: o.reason || o.description,
+        bg: "linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)",
+        color: "#065f46",
+        border: "rgba(16, 185, 129, 0.45)",
+        badgeBg: "rgba(16, 185, 129, 0.14)",
+        unlocked: true
+      })),
+      ...locked.slice(0, 3).map((o) => ({
+        code: o.offerCode,
+        discount: o.discountLabel || `₹${Math.round(o.discountPreview || 0)} OFF`,
+        title: `${o.title} · Goal`,
+        desc: o.reason || o.description,
+        bg: "linear-gradient(135deg, #f8fafc 0%, #e2e8f0 100%)",
+        color: "#334155",
+        border: "rgba(100, 116, 139, 0.35)",
+        badgeBg: "rgba(148, 163, 184, 0.18)",
+        unlocked: false
+      }))
+    ];
+    return combined.length > 0 ? combined : OFFERS;
+  })();
+
   useEffect(() => {
     if (searched || selectedBusForSeats || showBookingsPage || showAboutPage) return;
+    const totalCount = Math.max(1, carouselOffers.length);
     const interval = setInterval(() => {
-      setActiveOfferIndex((prev) => (prev + 1) % OFFERS.length);
+      setActiveOfferIndex((prev) => (prev + 1) % totalCount);
     }, 4000);
     return () => clearInterval(interval);
-  }, [searched, selectedBusForSeats, showBookingsPage, showAboutPage]);
+  }, [searched, selectedBusForSeats, showBookingsPage, showAboutPage, carouselOffers.length]);
 
   useEffect(() => {
     const handleOutsideClick = (e) => {
@@ -2017,35 +2072,41 @@ Thank you for choosing Jagan Travels.`;
     }
   };
 
-  const handleApplyCoupon = (e) => {
-    e.preventDefault();
+  const handleApplyCoupon = async (e, overrideCode = null, fareOverride = null, routeOverride = null) => {
+    if (e && e.preventDefault) e.preventDefault();
     setCouponError("");
-    const code = couponCode.trim().toUpperCase();
+    const code = (overrideCode || couponCode || "").trim().toUpperCase();
     if (!code) {
       setCouponError("Please enter a coupon code.");
       return;
     }
+    if (overrideCode) {
+      setCouponCode(code);
+    }
 
-    if (code === "JAGAN50") {
-      setAppliedCoupon({ code: "JAGAN50", discount: 50 });
-      showAlert("Coupon 'JAGAN50' applied successfully! ₹50 Discount added.");
-    } else if (code === "WELCOME100") {
-      setAppliedCoupon({ code: "WELCOME100", discount: 100 });
-      showAlert("Coupon 'WELCOME100' applied successfully! ₹100 Discount added.");
-    } else if (code === "FESTIVE200") {
-      setAppliedCoupon({ code: "FESTIVE200", discount: 200 });
-      showAlert("Coupon 'FESTIVE200' applied successfully! ₹200 Discount added.");
-    } else if (code === "WOMEN" || code === "WOMEN100" || code === "WOMEN 100" || code === "WOMEN 100 OFF") {
-      setAppliedCoupon({ code: "WOMEN100", discount: 100 });
-      showAlert("Coupon 'WOMEN100' applied successfully! ₹100 Discount added.");
-    } else if (code === "SUPER300") {
-      setAppliedCoupon({ code: "SUPER300", discount: 300 });
-      showAlert("Coupon 'SUPER300' applied successfully! ₹300 Discount added.");
-    } else if (code === "WEEKEND150") {
-      setAppliedCoupon({ code: "WEEKEND150", discount: 150 });
-      showAlert("Coupon 'WEEKEND150' applied successfully! ₹150 Discount added.");
-    } else {
-      setCouponError("This coupon is not applicable. Please try another one.");
+    try {
+      const uid = loggedInUser?.id || loggedInUser?.userId || null;
+      const res = await axios.post("/api/offers/validate", {
+        userId: uid,
+        code,
+        fare: fareOverride || selectedBusForSeats?.price || 1000,
+        source: routeOverride?.from || selectedBusForSeats?.from || activeSearch?.from || null,
+        destination: routeOverride?.to || selectedBusForSeats?.to || activeSearch?.to || null
+      });
+      if (res.data?.valid) {
+        const applied = {
+          code: res.data.code || code,
+          discount: Math.round(res.data.discountAmount || 0),
+          title: res.data.title || "Offer"
+        };
+        setAppliedCoupon(applied);
+        showAlert(res.data.message || `Coupon '${applied.code}' applied! ₹${applied.discount} OFF.`);
+      } else {
+        setCouponError(res.data?.message || "This coupon is not applicable for your account or fare.");
+      }
+    } catch (err) {
+      console.error("Coupon validation error:", err);
+      setCouponError("Could not verify coupon right now. Please try again.");
     }
   };
 
@@ -2491,6 +2552,9 @@ console.log("booking.bookingId =", booking.bookingId);
       localStorage.setItem("jt_global_bookings", JSON.stringify(nextGlobal));
 
       setSelectedSeatsMap((prev) => ({ ...prev, [busId]: [] }));
+      setAppliedCoupon(null);
+      setCouponCode("");
+      setCouponError("");
       setSelectedBoardingPoint(null);
       setSelectedDroppingPoint(null);
       setPassengerDetails({});
@@ -3817,21 +3881,45 @@ console.log("booking.bookingId =", booking.bookingId);
                             </div>
                           ) : (
                             <>
-                              <form onSubmit={handleApplyCoupon} className="jt-pay-coupon-form">
+                              <form onSubmit={(e) => handleApplyCoupon(e, null, baseFare, { from: bus.from, to: bus.to })} className="jt-pay-coupon-form">
                                 <input
                                   type="text"
                                   className="jt-pay-coupon-input"
-                                  placeholder="Enter coupon code (e.g. JAGAN50)"
+                                  placeholder="Enter coupon code (e.g. WELCOME100)"
                                   value={couponCode}
                                   onChange={(e) => setCouponCode(e.target.value.toUpperCase())}
                                 />
                                 <button type="submit" className="jt-pay-coupon-apply-btn">Apply</button>
                               </form>
                               {couponError && <p className="jt-pay-coupon-error">{couponError}</p>}
-                              <div className="jt-pay-coupon-chips">
-                                {["JAGAN50", "WELCOME100", "FESTIVE200"].map(c => (
-                                  <span key={c} className="jt-pay-coupon-chip" onClick={() => setCouponCode(c)}>{c}</span>
-                                ))}
+                              <div style={{ marginTop: "8px" }}>
+                                <div style={{ fontSize: "0.72rem", fontWeight: "700", color: "#065f46", marginBottom: "6px" }}>
+                                  Unlocked for you ({userOffersData?.userStats?.totalTrips ?? 0} total trips · {userOffersData?.userStats?.recentTrips30d ?? 0} in last 30 days):
+                                </div>
+                                <div className="jt-pay-coupon-chips">
+                                  {(Array.isArray(userOffersData?.unlockedOffers) && userOffersData.unlockedOffers.length > 0
+                                    ? userOffersData.unlockedOffers
+                                    : [{ offerCode: "JAGAN50", discountLabel: "₹50 OFF" }]
+                                  ).map((o) => (
+                                    <span
+                                      key={o.offerCode}
+                                      className="jt-pay-coupon-chip"
+                                      title={o.reason || o.description}
+                                      onClick={() => handleApplyCoupon(null, o.offerCode, baseFare, { from: bus.from, to: bus.to })}
+                                    >
+                                      {o.offerCode} ({o.discountLabel})
+                                    </span>
+                                  ))}
+                                </div>
+                                {Array.isArray(userOffersData?.lockedOffers) && userOffersData.lockedOffers.length > 0 && (
+                                  <div style={{ marginTop: "8px", fontSize: "0.7rem", color: "#64748b", display: "flex", flexDirection: "column", gap: "3px" }}>
+                                    {userOffersData.lockedOffers.slice(0, 2).map((o) => (
+                                      <div key={o.offerCode}>
+                                        <strong>{o.offerCode} ({o.discountLabel}):</strong> {o.reason}
+                                      </div>
+                                    ))}
+                                  </div>
+                                )}
                               </div>
                             </>
                           )}
@@ -8311,16 +8399,58 @@ const userMemories = memories.filter(
                 </div>
               </div>
 
-              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "16px", background: "#f8fafc", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: "16px", background: "#f8fafc", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
                 <div>
                   <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase" }}>Total Trips Taken</span>
-                  <span style={{ display: "block", fontSize: "1.3rem", fontWeight: "800", color: "#1e293b" }}>{loggedInUser?.totalTrips || 0} Trips</span>
+                  <span style={{ display: "block", fontSize: "1.3rem", fontWeight: "800", color: "#1e293b" }}>{userOffersData?.userStats?.totalTrips ?? loggedInUser?.totalTrips ?? 0} Trips</span>
+                </div>
+                <div>
+                  <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase" }}>Trips (Last 30 Days)</span>
+                  <span style={{ display: "block", fontSize: "1.3rem", fontWeight: "800", color: "#2563eb" }}>{userOffersData?.userStats?.recentTrips30d ?? 0} Trips</span>
                 </div>
                 <div>
                   <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase" }}>Total Spent</span>
                   <span style={{ display: "block", fontSize: "1.3rem", fontWeight: "800", color: "#1e293b" }}>₹{loggedInUser?.totalMoneySpent || 0}</span>
                 </div>
+                <div>
+                  <span style={{ fontSize: "0.8rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase" }}>Next Milestone</span>
+                  <span style={{ display: "block", fontSize: "1.05rem", fontWeight: "800", color: "#059669" }}>
+                    {userOffersData?.userStats?.tripsToNextTier > 0
+                      ? `${userOffersData.userStats.tripsToNextTier} more to ${userOffersData.userStats.nextTier}`
+                      : (userOffersData?.userStats?.nextTier || "Keep travelling!")}
+                  </span>
+                </div>
               </div>
+
+              {userOffersData && (
+                <div style={{ background: "#ffffff", padding: "20px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
+                  <h3 style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 800, color: "#1e293b", fontSize: "1.15rem", margin: "0 0 12px 0" }}>
+                    Your Booking-Frequency Offers
+                  </h3>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: "12px" }}>
+                    {(userOffersData.unlockedOffers || []).map((o) => (
+                      <div key={o.offerCode} style={{ background: "#f0fdf4", border: "1.5px solid #86efac", borderRadius: "10px", padding: "12px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <strong style={{ color: "#166534", fontSize: "0.95rem" }}>{o.offerCode}</strong>
+                          <span style={{ background: "#16a34a", color: "#fff", padding: "2px 8px", borderRadius: "999px", fontSize: "0.68rem", fontWeight: "800" }}>UNLOCKED · {o.discountLabel}</span>
+                        </div>
+                        <div style={{ fontWeight: "700", color: "#0f172a", fontSize: "0.84rem" }}>{o.title}</div>
+                        <div style={{ fontSize: "0.75rem", color: "#15803d", marginTop: "4px" }}>{o.reason}</div>
+                      </div>
+                    ))}
+                    {(userOffersData.lockedOffers || []).map((o) => (
+                      <div key={o.offerCode} style={{ background: "#f8fafc", border: "1px dashed #cbd5e1", borderRadius: "10px", padding: "12px" }}>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "4px" }}>
+                          <strong style={{ color: "#475569", fontSize: "0.95rem" }}>{o.offerCode}</strong>
+                          <span style={{ background: "#e2e8f0", color: "#475569", padding: "2px 8px", borderRadius: "999px", fontSize: "0.68rem", fontWeight: "800" }}>LOCKED · {o.discountLabel}</span>
+                        </div>
+                        <div style={{ fontWeight: "700", color: "#334155", fontSize: "0.84rem" }}>{o.title}</div>
+                        <div style={{ fontSize: "0.75rem", color: "#64748b", marginTop: "4px" }}>{o.reason}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div style={{ borderTop: "2px solid #f1f5f9", paddingTop: "24px" }}>
                 <h3 style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 800, color: "#1e293b", fontSize: "1.3rem", margin: "0 0 16px 0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
@@ -11640,7 +11770,7 @@ const userMemories = memories.filter(
               
               <button
                 type="button"
-                onClick={() => setActiveOfferIndex((prev) => (prev === 0 ? OFFERS.length - 1 : prev - 1))}
+                onClick={() => setActiveOfferIndex((prev) => (prev === 0 ? carouselOffers.length - 1 : prev - 1))}
                 style={{
                   position: "absolute",
                   left: "15px",
@@ -11666,8 +11796,9 @@ const userMemories = memories.filter(
                 </svg>
               </button>
 
-              {OFFERS.map((offer, idx) => {
-                const isActive = idx === activeOfferIndex;
+              {carouselOffers.map((offer, idx) => {
+                const safeActiveIdx = activeOfferIndex % Math.max(1, carouselOffers.length);
+                const isActive = idx === safeActiveIdx;
                 return (
                   <div
                     key={offer.code}
@@ -11708,7 +11839,7 @@ const userMemories = memories.filter(
 
               <button
                 type="button"
-                onClick={() => setActiveOfferIndex((prev) => (prev === OFFERS.length - 1 ? 0 : prev + 1))}
+                onClick={() => setActiveOfferIndex((prev) => (prev === carouselOffers.length - 1 ? 0 : prev + 1))}
                 style={{
                   position: "absolute",
                   right: "15px",
@@ -11736,24 +11867,27 @@ const userMemories = memories.filter(
             </div>
             
             <div style={{ display: "flex", justifyContent: "center", gap: "8px", marginTop: "4px" }}>
-              {OFFERS.map((_, idx) => (
-                <button
-                  key={idx}
-                  type="button"
-                  onClick={() => setActiveOfferIndex(idx)}
-                  style={{
-                    width: activeOfferIndex === idx ? "24px" : "8px",
-                    height: "8px",
-                    borderRadius: "4px",
-                    border: "none",
-                    background: activeOfferIndex === idx ? "#cf2e2e" : "#cbd5e1",
-                    cursor: "pointer",
-                    padding: 0,
-                    transition: "all 0.3s ease"
-                  }}
-                  title={`Slide ${idx + 1}`}
-                />
-              ))}
+              {carouselOffers.map((_, idx) => {
+                const safeActiveIdx = activeOfferIndex % Math.max(1, carouselOffers.length);
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setActiveOfferIndex(idx)}
+                    style={{
+                      width: safeActiveIdx === idx ? "24px" : "8px",
+                      height: "8px",
+                      borderRadius: "4px",
+                      border: "none",
+                      background: safeActiveIdx === idx ? "#cf2e2e" : "#cbd5e1",
+                      cursor: "pointer",
+                      padding: 0,
+                      transition: "all 0.3s ease"
+                    }}
+                    title={`Slide ${idx + 1}`}
+                  />
+                );
+              })}
             </div>
           </div>
         )}
