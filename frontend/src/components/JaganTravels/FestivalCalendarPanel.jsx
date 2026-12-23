@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 
 const ROUTE_SCOPES = [
@@ -43,7 +43,28 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState(createEmptyForm);
+  const [eventTypeOpen, setEventTypeOpen] = useState(false);
+  const [hoveredEventType, setHoveredEventType] = useState(null);
+  const eventTypeRef = useRef(null);
+  const [routeScopeOpen, setRouteScopeOpen] = useState(false);
+  const [hoveredRouteScope, setHoveredRouteScope] = useState(null);
+  const routeScopeRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (eventTypeRef.current && !eventTypeRef.current.contains(e.target)) {
+        setEventTypeOpen(false);
+      }
+      if (routeScopeRef.current && !routeScopeRef.current.contains(e.target)) {
+        setRouteScopeOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
   const [typeFilter, setTypeFilter] = useState("ALL");
+  const [eventPage, setEventPage] = useState(1);
+  const [eventRowsPerPage, setEventRowsPerPage] = useState(5);
   const [searchQuery, setSearchQuery] = useState("");
 
   const reloadEvents = useCallback(async () => {
@@ -254,7 +275,7 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
       </div>
 
       {/* Main Split: Left Form + Right Table */}
-      <div style={{ display: "grid", gridTemplateColumns: "minmax(300px, 380px) 1fr", gap: "22px", alignItems: "start" }}>
+      <div style={{ display: "flex", flexDirection: "column", gap: "22px" }}>
         {/* Left: Add / Edit Event Card */}
         <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "20px" }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "14px" }}>
@@ -272,7 +293,7 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
             )}
           </div>
 
-          <form onSubmit={handleSubmit} style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          <form onSubmit={handleSubmit} style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: "12px", alignItems: "start" }}>
             <div>
               <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                 Event Name *
@@ -287,21 +308,83 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
               />
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
-              <div>
+            <div style={{ gridColumn: "span 2", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+              <div ref={eventTypeRef} style={{ position: "relative" }}>
                 <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                   Event Type
                 </label>
-                <select
-                  value={form.festivalType}
-                  onChange={(e) => handleTypeChange(e.target.value)}
-                  style={{ width: "100%", padding: "9px 8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "700" }}
+                <button
+                  type="button"
+                  onClick={() => setEventTypeOpen((prev) => !prev)}
+                  style={{
+                    width: "100%",
+                    padding: "9px 10px",
+                    borderRadius: "8px",
+                    border: eventTypeOpen ? "1.5px solid #cf2e2e" : "1px solid #cbd5e1",
+                    fontSize: "0.82rem",
+                    fontWeight: "700",
+                    background: "#ffffff",
+                    color: "#1e293b",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "space-between",
+                    cursor: "pointer",
+                    boxSizing: "border-box"
+                  }}
                 >
-                  <option value="Festival">Festival</option>
-                  <option value="Pilgrimage">Pilgrimage</option>
-                  <option value="Strike">Strike / Bandh</option>
-                  <option value="Local Event">Local Event</option>
-                </select>
+                  <span>{form.festivalType === "Strike" ? "Strike / Bandh" : form.festivalType}</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" style={{ transform: eventTypeOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.15s" }}>
+                    <polyline points="6 9 12 15 18 9" />
+                  </svg>
+                </button>
+                {eventTypeOpen && (
+                  <div
+                    style={{
+                      position: "absolute",
+                      top: "calc(100% + 4px)",
+                      left: 0,
+                      right: 0,
+                      background: "#ffffff",
+                      border: "1px solid #e2e8f0",
+                      borderRadius: "8px",
+                      boxShadow: "0 10px 25px rgba(15, 23, 42, 0.12)",
+                      zIndex: 50,
+                      overflow: "hidden"
+                    }}
+                  >
+                    {[
+                      { value: "Festival", label: "Festival" },
+                      { value: "Pilgrimage", label: "Pilgrimage" },
+                      { value: "Strike", label: "Strike / Bandh" },
+                      { value: "Local Event", label: "Local Event" }
+                    ].map((opt) => {
+                      const isSelected = form.festivalType === opt.value;
+                      const isHovered = hoveredEventType === opt.value;
+                      return (
+                        <div
+                          key={opt.value}
+                          onMouseEnter={() => setHoveredEventType(opt.value)}
+                          onMouseLeave={() => setHoveredEventType(null)}
+                          onClick={() => {
+                            handleTypeChange(opt.value);
+                            setEventTypeOpen(false);
+                          }}
+                          style={{
+                            padding: "9px 12px",
+                            fontSize: "0.82rem",
+                            fontWeight: isSelected ? "800" : "600",
+                            cursor: "pointer",
+                            background: isSelected ? "#cf2e2e" : isHovered ? "#fef2f2" : "#ffffff",
+                            color: isSelected ? "#ffffff" : isHovered ? "#cf2e2e" : "#334155",
+                            transition: "background 0.12s, color 0.12s"
+                          }}
+                        >
+                          {opt.label}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
               <div>
                 <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
@@ -317,7 +400,7 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div style={{ gridColumn: "span 2", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div>
                 <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                   Start Date *
@@ -351,22 +434,83 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
               </div>
             </div>
 
-            <div>
+            <div ref={routeScopeRef} style={{ position: "relative" }}>
               <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                 Affected Route Scope
               </label>
-              <select
-                value={form.routeCode}
-                onChange={(e) => setForm((p) => ({ ...p, routeCode: e.target.value }))}
-                style={{ width: "100%", padding: "9px 8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "700" }}
+              <button
+                type="button"
+                onClick={() => setRouteScopeOpen((prev) => !prev)}
+                style={{
+                  width: "100%",
+                  padding: "9px 10px",
+                  borderRadius: "8px",
+                  border: routeScopeOpen ? "1.5px solid #cf2e2e" : "1px solid #cbd5e1",
+                  fontSize: "0.82rem",
+                  fontWeight: "700",
+                  background: "#ffffff",
+                  color: "#1e293b",
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  cursor: "pointer",
+                  boxSizing: "border-box",
+                  textAlign: "left"
+                }}
               >
-                {ROUTE_SCOPES.map((r) => (
-                  <option key={r.code} value={r.code}>{r.label}</option>
-                ))}
-              </select>
+                <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {(ROUTE_SCOPES.find((r) => r.code === form.routeCode) || ROUTE_SCOPES[0]).label}
+                </span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" style={{ flexShrink: 0, marginLeft: "6px", transform: routeScopeOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.15s" }}>
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
+              </button>
+              {routeScopeOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    top: "calc(100% + 4px)",
+                    left: 0,
+                    right: 0,
+                    background: "#ffffff",
+                    border: "1px solid #e2e8f0",
+                    borderRadius: "8px",
+                    boxShadow: "0 10px 25px rgba(15, 23, 42, 0.12)",
+                    zIndex: 50,
+                    overflow: "hidden"
+                  }}
+                >
+                  {ROUTE_SCOPES.map((r) => {
+                    const isSelected = form.routeCode === r.code;
+                    const isHovered = hoveredRouteScope === r.code;
+                    return (
+                      <div
+                        key={r.code}
+                        onMouseEnter={() => setHoveredRouteScope(r.code)}
+                        onMouseLeave={() => setHoveredRouteScope(null)}
+                        onClick={() => {
+                          setForm((p) => ({ ...p, routeCode: r.code }));
+                          setRouteScopeOpen(false);
+                        }}
+                        style={{
+                          padding: "9px 12px",
+                          fontSize: "0.82rem",
+                          fontWeight: isSelected ? "800" : "600",
+                          cursor: "pointer",
+                          background: isSelected ? "#cf2e2e" : isHovered ? "#fef2f2" : "#ffffff",
+                          color: isSelected ? "#ffffff" : isHovered ? "#cf2e2e" : "#334155",
+                          transition: "background 0.12s, color 0.12s"
+                        }}
+                      >
+                        {r.label}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+            <div style={{ gridColumn: "span 2", display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
               <div>
                 <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                   Expected Crowd % (-80 to +200)
@@ -403,7 +547,7 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
               </div>
             </div>
 
-            <div>
+            <div style={{ gridColumn: "span 2" }}>
               <label style={{ display: "block", fontSize: "0.76rem", fontWeight: "800", color: "#334155", marginBottom: "4px" }}>
                 Ops Notes / Reason
               </label>
@@ -451,8 +595,8 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
                   onClick={() => setTypeFilter(t)}
                   style={{
                     padding: "6px 11px", borderRadius: "8px", fontSize: "0.76rem", fontWeight: "800", cursor: "pointer",
-                    border: typeFilter === t ? "1px solid #0f172a" : "1px solid #cbd5e1",
-                    background: typeFilter === t ? "#0f172a" : "#f8fafc",
+                    border: typeFilter === t ? "1px solid #cf2e2e" : "1px solid #cbd5e1",
+                    background: typeFilter === t ? "#cf2e2e" : "#f8fafc",
                     color: typeFilter === t ? "#ffffff" : "#334155"
                   }}
                 >
@@ -479,21 +623,21 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
               No matching events found. Add a new festival, pilgrimage, or strike using the form on the left.
             </div>
           ) : (
-            <div style={{ overflowX: "auto", maxHeight: "560px", overflowY: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", textAlign: "left" }}>
-                <thead style={{ position: "sticky", top: 0, background: "#f1f5f9", zIndex: 1 }}>
-                  <tr style={{ borderBottom: "1.5px solid #cbd5e1" }}>
-                    <th style={{ padding: "10px" }}>Event / Type</th>
-                    <th style={{ padding: "10px" }}>Date Range</th>
-                    <th style={{ padding: "10px" }}>Route Scope</th>
-                    <th style={{ padding: "10px", textAlign: "right" }}>Crowd Impact</th>
-                    <th style={{ padding: "10px", textAlign: "right" }}>Fare %</th>
-                    <th style={{ padding: "10px", textAlign: "center" }}>Status</th>
-                    <th style={{ padding: "10px", textAlign: "center" }}>Actions</th>
+            <div style={{ overflowX: "auto", background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", textAlign: "left" }}>
+                <thead style={{ background: "#ffffff" }}>
+                  <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
+                    <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Event / Type</th>
+                    <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Date Range</th>
+                    <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Route Scope</th>
+                    <th style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>Crowd Impact</th>
+                    <th style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>Fare %</th>
+                    <th style={{ padding: "10px 8px", textAlign: "center", whiteSpace: "nowrap" }}>Status</th>
+                    <th style={{ padding: "10px 8px", textAlign: "center", whiteSpace: "nowrap" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredEvents.map((ev) => {
+                  {filteredEvents.slice((eventPage - 1) * eventRowsPerPage, eventPage * eventRowsPerPage).map((ev) => {
                     const isActive = ev.isActive !== false;
                     const demandPct = ev.demandIncreasePercentage ?? 0;
                     const isStrike = demandPct < 0 || (ev.festivalType || "").toLowerCase().includes("strike");
@@ -568,6 +712,63 @@ export default function FestivalCalendarPanel({ showAlert, onCalendarUpdated, on
                   })}
                 </tbody>
               </table>
+              {(() => {
+                const totalEntries = filteredEvents.length;
+                const totalPages = Math.max(1, Math.ceil(totalEntries / eventRowsPerPage));
+                const safePage = Math.min(eventPage, totalPages);
+                const startEntry = totalEntries === 0 ? 0 : (safePage - 1) * eventRowsPerPage + 1;
+                const endEntry = Math.min(safePage * eventRowsPerPage, totalEntries);
+                const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
+                return (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderTop: "1px solid #e2e8f0", background: "#ffffff", flexWrap: "wrap", gap: "12px", fontSize: "0.8rem", color: "#64748b" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+                      <span>
+                        Showing <strong style={{ color: "#1e293b" }}>{startEntry}</strong> to <strong style={{ color: "#1e293b" }}>{endEntry}</strong> of <strong style={{ color: "#1e293b" }}>{totalEntries}</strong> entries
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span>Rows per page:</span>
+                        <select
+                          value={eventRowsPerPage}
+                          onChange={(e) => { setEventRowsPerPage(Number(e.target.value)); setEventPage(1); }}
+                          style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#1e293b", fontWeight: "600", fontSize: "0.8rem", cursor: "pointer" }}
+                        >
+                          <option value={5}>5</option>
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <button type="button" disabled={safePage <= 1} onClick={() => setEventPage(1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>«</button>
+                      <button type="button" disabled={safePage <= 1} onClick={() => setEventPage(safePage - 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>‹</button>
+                      {pageNumbers.map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setEventPage(num)}
+                          style={{
+                            minWidth: "30px",
+                            height: "30px",
+                            padding: "0 8px",
+                            borderRadius: "6px",
+                            border: num === safePage ? "1px solid #cf2e2e" : "1px solid #e2e8f0",
+                            background: num === safePage ? "#cf2e2e" : "#ffffff",
+                            color: num === safePage ? "#ffffff" : "#475569",
+                            cursor: "pointer",
+                            fontWeight: "700",
+                            fontSize: "0.78rem"
+                          }}
+                        >
+                          {num}
+                        </button>
+                      ))}
+                      <button type="button" disabled={safePage >= totalPages} onClick={() => setEventPage(safePage + 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>›</button>
+                      <button type="button" disabled={safePage >= totalPages} onClick={() => setEventPage(totalPages)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>»</button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>

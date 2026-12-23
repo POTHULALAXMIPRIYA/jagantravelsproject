@@ -257,6 +257,90 @@ export default function AdminDashboard({ showAlert }) {
   };
 
   const [adminTab, setAdminTab] = useState("dashboard-summary");
+  const [busPage, setBusPage] = useState(1);
+  const [busRowsPerPage, setBusRowsPerPage] = useState(10);
+  const [showAddBusForm, setShowAddBusForm] = useState(false);
+  const [showAllActionAlerts, setShowAllActionAlerts] = useState(false);
+  const [tablePagination, setTablePagination] = useState({});
+
+  const getTablePageState = (key) => tablePagination[key] || { page: 1, rowsPerPage: 10 };
+
+  const setTablePage = (key, page) => {
+    setTablePagination((prev) => ({
+      ...prev,
+      [key]: { ...getTablePageState(key), page },
+    }));
+  };
+
+  const setTableRowsPerPage = (key, rowsPerPage) => {
+    setTablePagination((prev) => ({
+      ...prev,
+      [key]: { page: 1, rowsPerPage },
+    }));
+  };
+
+  const renderTablePagination = (key, totalEntries, customPage, customSetPage, customRowsPerPage, customSetRowsPerPage) => {
+    const state = getTablePageState(key);
+    const page = customPage ?? state.page;
+    const rowsPerPage = customRowsPerPage ?? state.rowsPerPage;
+    const onPageChange = customSetPage ?? ((p) => setTablePage(key, p));
+    const onRowsChange = customSetRowsPerPage ?? ((r) => setTableRowsPerPage(key, r));
+
+    const totalPages = Math.max(1, Math.ceil(totalEntries / rowsPerPage));
+    const safePage = Math.min(page, totalPages);
+    const startEntry = totalEntries === 0 ? 0 : (safePage - 1) * rowsPerPage + 1;
+    const endEntry = Math.min(safePage * rowsPerPage, totalEntries);
+    const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
+
+    return (
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderTop: "1px solid #e2e8f0", background: "#ffffff", flexWrap: "wrap", gap: "12px", fontSize: "0.8rem", color: "#64748b" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+          <span>
+            Showing <strong style={{ color: "#1e293b" }}>{startEntry}</strong> to <strong style={{ color: "#1e293b" }}>{endEntry}</strong> of <strong style={{ color: "#1e293b" }}>{totalEntries}</strong> entries
+          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            <span>Rows per page:</span>
+            <select
+              value={rowsPerPage}
+              onChange={(e) => onRowsChange(Number(e.target.value))}
+              style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#1e293b", fontWeight: "600", fontSize: "0.8rem", cursor: "pointer" }}
+            >
+              <option value={10}>10</option>
+              <option value={25}>25</option>
+              <option value={50}>50</option>
+            </select>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+          <button type="button" disabled={safePage <= 1} onClick={() => onPageChange(1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>«</button>
+          <button type="button" disabled={safePage <= 1} onClick={() => onPageChange(safePage - 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>‹</button>
+          {pageNumbers.map((num) => (
+            <button
+              key={num}
+              type="button"
+              onClick={() => onPageChange(num)}
+              style={{
+                minWidth: "30px",
+                height: "30px",
+                padding: "0 8px",
+                borderRadius: "6px",
+                border: num === safePage ? "1px solid #cf2e2e" : "1px solid #e2e8f0",
+                background: num === safePage ? "#cf2e2e" : "#ffffff",
+                color: num === safePage ? "#ffffff" : "#475569",
+                cursor: "pointer",
+                fontWeight: "700",
+                fontSize: "0.78rem"
+              }}
+            >
+              {num}
+            </button>
+          ))}
+          <button type="button" disabled={safePage >= totalPages} onClick={() => onPageChange(safePage + 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>›</button>
+          <button type="button" disabled={safePage >= totalPages} onClick={() => onPageChange(totalPages)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>»</button>
+        </div>
+      </div>
+    );
+  };
 
   const [dashboardSummary, setDashboardSummary] = useState({
     totalPassengers: 0,
@@ -826,6 +910,17 @@ export default function AdminDashboard({ showAlert }) {
   const [showNotificationForm, setShowNotificationForm] = useState(false);
   const [notificationText, setNotificationText] = useState("");
 
+  useEffect(() => {
+    if (adminTab !== "passenger-lookup") {
+      setSearchEmail("");
+      setSearchPhone("");
+      setSearchBookingId("");
+      setLookupResult(null);
+      setShowNotificationForm(false);
+      setNotificationText("");
+    }
+  }, [adminTab]);
+
   const handlePassengerLookup = (searchValue, searchField) => {
     let queryVal = (searchValue || "").trim().toLowerCase();
     if (!queryVal) {
@@ -1382,25 +1477,14 @@ export default function AdminDashboard({ showAlert }) {
         boxSizing: "border-box", 
         background: "#ffffff", 
         borderBottom: "1.5px solid #e2e8f0",
-        marginBottom: "20px"
+        position: "sticky",
+        top: 0,
+        zIndex: 50
       }}>
-        {/* Left spacer/logo space to center the text */}
-        <div style={{ width: "120px" }}></div>
-        
-        {/* Centered Admin Dashboard Text with Red Background */}
-        <div style={{ 
-          background: "#cf2e2e", 
-          color: "#ffffff", 
-          padding: "8px 24px", 
-          borderRadius: "30px", 
-          fontWeight: "800", 
-          fontSize: "1.1rem",
-          textAlign: "center",
-          fontFamily: "'Montserrat', sans-serif",
-          letterSpacing: "1px",
-          boxShadow: "0 4px 10px rgba(207, 46, 46, 0.2)"
-        }}>
-          ADMIN DASHBOARD
+        {/* Left Admin Panel Heading */}
+        <div>
+          <h2 style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: "1.5rem", color: "#1e293b", margin: 0 }}>Admin Panel</h2>
+          <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.78rem", fontWeight: "600", lineHeight: "1.3" }}>Manage fleet, bookings, chats, and reviews</p>
         </div>
         
         {/* Right side Logout button */}
@@ -1421,15 +1505,10 @@ export default function AdminDashboard({ showAlert }) {
           </button>
         </div>
       </header>
-      <div className="jt-admin-panel" style={{ background: "#ffffff", padding: "30px", borderRadius: "24px", border: "1.5px solid #e2e8f0", boxShadow: "0 20px 40px rgba(0,0,0,0.04)" }}>
-      <div style={{ display: "flex", gap: "30px", minHeight: "650px", textAlign: "left" }}>
+      <div className="jt-admin-panel" style={{ background: "#ffffff", padding: "24px", flex: 1, width: "100%", boxSizing: "border-box", overflowX: "clip" }}>
+      <div style={{ display: "flex", gap: "24px", minHeight: "650px", textAlign: "left" }}>
         {/* Left Sidebar for Tabs */}
-        <div style={{ width: "260px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "20px", borderRight: "2px solid #f1f5f9", paddingRight: "24px" }}>
-          <div>
-            <h2 style={{ fontFamily: "'Montserrat', sans-serif", fontWeight: 900, fontSize: "1.5rem", color: "#1e293b", margin: 0 }}>Admin Panel</h2>
-            <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.78rem", fontWeight: "600", lineHeight: "1.3" }}>Manage fleet, bookings, chats, and reviews</p>
-          </div>
-          
+        <div className="jt-admin-sidebar" style={{ width: "205px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "20px", borderRight: "2px solid #f1f5f9", paddingRight: "16px", position: "sticky", top: "96px", alignSelf: "flex-start", maxHeight: "calc(100vh - 120px)", overflowY: "auto" }}>
           <div style={{ display: "flex", flexDirection: "column", gap: "8px" }}>
             <button
               type="button"
@@ -1438,7 +1517,7 @@ export default function AdminDashboard({ showAlert }) {
               style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "dashboard-summary" ? "#cf2e2e" : "#fff", color: adminTab === "dashboard-summary" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Dashboard Summary</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Dashboard</span>
             </button>
             <button
               type="button"
@@ -1447,7 +1526,7 @@ export default function AdminDashboard({ showAlert }) {
               style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "buses" ? "#cf2e2e" : "#fff", color: adminTab === "buses" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}><rect x="3" y="4" width="18" height="12" rx="2"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="19" r="2"/><path d="M6 16v1h12v-1"/><path d="M12 4v4"/><path d="M7 8h10"/></svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Manage Buses ({allBuses.length})</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Manage Buses</span>
             </button>
             <button
               type="button"
@@ -1496,7 +1575,7 @@ export default function AdminDashboard({ showAlert }) {
               style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "bookings" ? "#cf2e2e" : "#fff", color: adminTab === "bookings" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}><path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2z"/></svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Manage Bookings ({globalBookings.length})</span>
+              <span title="Manage Bookings" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Manage Bookings</span>
             </button>
             <button
               type="button"
@@ -1505,13 +1584,7 @@ export default function AdminDashboard({ showAlert }) {
               style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "support" ? "#cf2e2e" : "#fff", color: adminTab === "support" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Support Chats ({
-                Object.values(getChatsFromStorage()).filter(chat => {
-                  if (!Array.isArray(chat) || chat.length === 0) return false;
-                  const lastMsg = chat[chat.length - 1];
-                  return lastMsg && lastMsg.sender !== 'admin';
-                }).length
-              })</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Support Chats</span>
             </button>
             <button
               type="button"
@@ -1520,7 +1593,7 @@ export default function AdminDashboard({ showAlert }) {
               style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "faq-feedback" ? "#cf2e2e" : "#fff", color: adminTab === "faq-feedback" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>FAQ Feedback ({JSON.parse(localStorage.getItem("jt_faq_feedback") || "[]").length})</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>FAQ Feedback</span>
             </button>
             <button
               type="button"
@@ -1533,7 +1606,7 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="15" y1="9" x2="9" y2="15"/>
                 <line x1="9" y1="9" x2="15" y2="15"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Cancellations ({JSON.parse(localStorage.getItem("jt_global_cancellations") || "[]").length})</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Cancellations</span>
             </button>
             <button
               type="button"
@@ -1544,7 +1617,7 @@ export default function AdminDashboard({ showAlert }) {
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
                 <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Trip Reviews ({getMergedReviews(globalBookings).length})</span>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Trip Reviews</span>
             </button>
             <button
               type="button"
@@ -1556,7 +1629,7 @@ export default function AdminDashboard({ showAlert }) {
                 <circle cx="11" cy="11" r="8"/>
                 <line x1="21" y1="21" x2="16.65" y2="16.65"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Passenger Lookup</span>
+              <span title="Passenger Lookup" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Passenger Lookup</span>
             </button>
             <button
               type="button"
@@ -1569,7 +1642,7 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="12" y1="20" x2="12" y2="4"/>
                 <line x1="6" y1="20" x2="6" y2="14"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Bus Performance</span>
+              <span title="Bus Performance" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Bus Performance</span>
             </button>
             <button
               type="button"
@@ -1581,7 +1654,7 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="12" y1="1" x2="12" y2="23"/>
                 <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Dynamic Pricing</span>
+              <span title="Dynamic Pricing" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Dynamic Pricing</span>
             </button>
             <button
               type="button"
@@ -1595,7 +1668,7 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="6" y1="20" x2="6" y2="14"/>
                 <path d="M12 4l3 3m-3-3l-3 3"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Predictive Analytics</span>
+              <span title="Predictive Analytics" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Predictive Analytics</span>
             </button>
             <button
               type="button"
@@ -1609,7 +1682,7 @@ export default function AdminDashboard({ showAlert }) {
                 <path d="M23 21v-2a4 4 0 0 0-3-3.87"/>
                 <path d="M16 3.13a4 4 0 0 1 0 7.75"/>
               </svg>
-              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Driver Management ({drivers.length})</span>
+              <span title={`Driver Management (${drivers.length})`} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Driver Management ({drivers.length})</span>
             </button>
             <button
               type="button"
@@ -1659,7 +1732,7 @@ export default function AdminDashboard({ showAlert }) {
       {adminTab === "dashboard-summary" && (
         <div style={{ animation: "fadeIn 0.3s ease-in-out" }}>
           <div style={{ marginBottom: "25px" }}>
-            <h2 style={{ margin: 0, fontSize: "1.6rem", fontWeight: "900", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><rect x="3" y="3" width="18" height="18" rx="2" ry="2"></rect><line x1="9" y1="9" x2="15" y2="9"></line><line x1="9" y1="13" x2="15" y2="13"></line><line x1="9" y1="17" x2="13" y2="17"></line></svg>Operations Summary</h2>
+            <h2 style={{ margin: 0, fontSize: "1.6rem", fontWeight: "900", color: "#0f172a", display: "flex", alignItems: "center" }}>Dashboard</h2>
             <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.85rem", fontWeight: "600" }}>
               Real-time load factors, priority fleet alerts, and dynamic pricing metrics.
             </p>
@@ -1667,52 +1740,52 @@ export default function AdminDashboard({ showAlert }) {
 
           {/* Today's Summary */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "20px", marginBottom: "25px" }}>
-            <div style={{ background: "linear-gradient(135deg, #1e1b4b, #312e81)", color: "#fff", padding: "20px", borderRadius: "16px", boxShadow: "0 10px 20px rgba(0,0,0,0.05)" }}>
-              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#c7d2fe", textTransform: "uppercase" }}>Total Passengers</span>
-              <h3 style={{ fontSize: "1.8rem", margin: "8px 0 0 0", fontWeight: "900" }}>{dashboardSummary.totalPassengers}</h3>
-              <span style={{ fontSize: "0.7rem", color: "#a5b4fc" }}>Aggregated demand count</span>
+            <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #4338ca 0%, #312e81 100%)", color: "#fff", padding: "22px 24px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#e0e7ff", textTransform: "uppercase", letterSpacing: "0.6px" }}>Total Passengers</span>
+              <h3 style={{ fontSize: "2rem", margin: "8px 0 4px 0", fontWeight: "900" }}>{dashboardSummary.totalPassengers}</h3>
+              <span style={{ fontSize: "0.72rem", color: "#c7d2fe" }}>Aggregated demand count</span>
             </div>
-            <div style={{ background: "linear-gradient(135deg, #064e3b, #065f46)", color: "#fff", padding: "20px", borderRadius: "16px", boxShadow: "0 10px 20px rgba(0,0,0,0.05)" }}>
-              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#a7f3d0", textTransform: "uppercase" }}>Today's Bookings</span>
-              <h3 style={{ fontSize: "1.8rem", margin: "8px 0 0 0", fontWeight: "900" }}>{dashboardSummary.totalBookings || 0}</h3>
-              <span style={{ fontSize: "0.7rem", color: "#6ee7b7" }}>Successful tickets booked</span>
+            <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #059669 0%, #065f46 100%)", color: "#fff", padding: "22px 24px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#d1fae5", textTransform: "uppercase", letterSpacing: "0.6px" }}>Today's Bookings</span>
+              <h3 style={{ fontSize: "2rem", margin: "8px 0 4px 0", fontWeight: "900" }}>{dashboardSummary.totalBookings || 0}</h3>
+              <span style={{ fontSize: "0.72rem", color: "#a7f3d0" }}>Successful tickets booked</span>
             </div>
-            <div style={{ background: "linear-gradient(135deg, #7c2d12, #9a3412)", color: "#fff", padding: "20px", borderRadius: "16px", boxShadow: "0 10px 20px rgba(0,0,0,0.05)" }}>
-              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#ffedd5", textTransform: "uppercase" }}>Today's Revenue</span>
-              <h3 style={{ fontSize: "1.8rem", margin: "8px 0 0 0", fontWeight: "900" }}>₹{dashboardSummary.totalRevenue.toLocaleString()}</h3>
-              <span style={{ fontSize: "0.7rem", color: "#fed7aa" }}>Ticket sales value</span>
+            <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #ea580c 0%, #9a3412 100%)", color: "#fff", padding: "22px 24px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#ffedd5", textTransform: "uppercase", letterSpacing: "0.6px" }}>Today's Revenue</span>
+              <h3 style={{ fontSize: "2rem", margin: "8px 0 4px 0", fontWeight: "900" }}>₹{dashboardSummary.totalRevenue.toLocaleString()}</h3>
+              <span style={{ fontSize: "0.72rem", color: "#fed7aa" }}>Ticket sales value</span>
             </div>
-            <div style={{ background: "linear-gradient(135deg, #0f172a, #1e293b)", color: "#fff", padding: "20px", borderRadius: "16px", boxShadow: "0 10px 20px rgba(0,0,0,0.05)" }}>
-              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#cbd5e1", textTransform: "uppercase" }}>Total Booking Intents</span>
-              <h3 style={{ fontSize: "1.8rem", margin: "8px 0 0 0", fontWeight: "900" }}>{dashboardSummary.totalBookingIntents}</h3>
-              <span style={{ fontSize: "0.7rem", color: "#94a3b8" }}>Searches & seat selections</span>
+            <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #334155 0%, #0f172a 100%)", color: "#fff", padding: "22px 24px" }}>
+              <span style={{ fontSize: "0.75rem", fontWeight: "800", color: "#e2e8f0", textTransform: "uppercase", letterSpacing: "0.6px" }}>Total Booking Intents</span>
+              <h3 style={{ fontSize: "2rem", margin: "8px 0 4px 0", fontWeight: "900" }}>{dashboardSummary.totalBookingIntents}</h3>
+              <span style={{ fontSize: "0.72rem", color: "#cbd5e1" }}>Searches & seat selections</span>
             </div>
           </div>
 
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "25px", marginBottom: "25px" }}>
             {/* Today's Route Leaders */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
-              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a" }}>Route Insights & Indicators</h4>
-              <div style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #f1f5f9", paddingBottom: "10px" }}>
-                  <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Highest Demand Route</span>
+            <div className="jt-insight-card" style={{ padding: "24px" }}>
+              <h4 style={{ margin: "0 0 16px 0", fontSize: "1.05rem", fontWeight: "800", color: "#0f172a" }}>Route Insights & Indicators</h4>
+              <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 14px", borderRadius: "10px" }}>
+                  <span style={{ fontSize: "0.84rem", color: "#64748b", fontWeight: "700" }}>Highest Demand Route</span>
                   <span style={{ fontSize: "0.88rem", fontWeight: "800", color: "#1e293b" }}>{dashboardSummary.highestDemandRoute}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #f1f5f9", paddingBottom: "10px" }}>
-                  <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Highest Revenue Route</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 14px", borderRadius: "10px" }}>
+                  <span style={{ fontSize: "0.84rem", color: "#64748b", fontWeight: "700" }}>Highest Revenue Route</span>
                   <span style={{ fontSize: "0.88rem", fontWeight: "800", color: "#059669" }}>{dashboardSummary.highestRevenueRoute}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #f1f5f9", paddingBottom: "10px" }}>
-                  <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Highest Occupancy Route</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 14px", borderRadius: "10px" }}>
+                  <span style={{ fontSize: "0.84rem", color: "#64748b", fontWeight: "700" }}>Highest Occupancy Route</span>
                   <span style={{ fontSize: "0.88rem", fontWeight: "800", color: "#d97706" }}>{dashboardSummary.highestOccupancyRoute}</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", borderBottom: "1px solid #f1f5f9", paddingBottom: "10px" }}>
-                  <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Occupancy Percentage</span>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 14px", borderRadius: "10px" }}>
+                  <span style={{ fontSize: "0.84rem", color: "#64748b", fontWeight: "700" }}>Occupancy Percentage</span>
                   <span style={{ fontSize: "0.88rem", fontWeight: "800", color: "#4f46e5" }}>{dashboardSummary.avgOccupancy}%</span>
                 </div>
-                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", paddingBottom: "10px" }}>
-                  <span style={{ fontSize: "0.85rem", color: "#64748b", fontWeight: "700" }}>Prediction Readiness</span>
-                  <span style={{ fontSize: "0.75rem", fontWeight: "800", padding: "4px 8px", borderRadius: "8px", background: "#d1fae5", color: "#065f46" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 14px", borderRadius: "10px" }}>
+                  <span style={{ fontSize: "0.84rem", color: "#64748b", fontWeight: "700" }}>Prediction Readiness</span>
+                  <span style={{ fontSize: "0.74rem", fontWeight: "800", padding: "5px 12px", borderRadius: "999px", background: "#d1fae5", color: "#065f46" }}>
                     {dashboardSummary.predictionStatus}
                   </span>
                 </div>
@@ -1720,7 +1793,7 @@ export default function AdminDashboard({ showAlert }) {
             </div>
 
             {/* AI Fleet Alerts (Feature 2: Extra-Bus & Reduce-Bus with Approve / Reject) */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1" }}>
+            <div className="jt-insight-card" style={{ padding: "24px" }}>
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "14px", flexWrap: "wrap" }}>
                 <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#cf2e2e" strokeWidth="2.5" style={{ marginRight: "8px" }}><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path><line x1="12" y1="9" x2="12" y2="13"></line><line x1="12" y1="17" x2="12.01" y2="17"></line></svg>
@@ -1729,7 +1802,7 @@ export default function AdminDashboard({ showAlert }) {
                 <button
                   type="button"
                   onClick={() => setAdminTab("predictive-analytics")}
-                  style={{ padding: "5px 10px", background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: "8px", fontSize: "0.74rem", fontWeight: "800", cursor: "pointer" }}
+                  style={{ padding: "6px 14px", background: "#eff6ff", border: "1px solid #bfdbfe", color: "#1d4ed8", borderRadius: "999px", fontSize: "0.74rem", fontWeight: "800", cursor: "pointer" }}
                 >
                   Open Full Alerts ({fleetAlertsData?.pendingCount || 0} Pending) ➔
                 </button>
@@ -1745,7 +1818,7 @@ export default function AdminDashboard({ showAlert }) {
                       const text = isAdd ? "#991b1b" : "#92400e";
                       const busy = decidingAlertKey === a.alertKey;
                       return (
-                        <div key={a.alertKey} style={{ background: bg, border: `1.5px solid ${border}`, padding: "12px 14px", borderRadius: "12px", color: text }}>
+                        <div key={a.alertKey} style={{ background: bg, border: `1px solid ${border}`, borderLeft: `4px solid ${isAdd ? "#dc2626" : "#d97706"}`, padding: "12px 14px", borderRadius: "12px", color: text }}>
                           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", fontSize: "0.72rem", fontWeight: "900", textTransform: "uppercase", gap: "8px" }}>
                             <span>{a.suggestionTitle}</span>
                             <span>{a.date} ({a.dayOfWeek})</span>
@@ -1796,7 +1869,7 @@ export default function AdminDashboard({ showAlert }) {
       {adminTab === "buses" && (
         <div>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "15px", flexWrap: "wrap", gap: "10px" }}>
-            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: "800", color: "#334155" }}>Configure Bus Schedules & Timings</h3>
+            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: "800", color: "#334155" }}>Configure Bus Schedules &amp; Timings ({allBuses.length})</h3>
             <div style={{ display: "flex", alignItems: "center", gap: "8px", background: "#f8fafc", padding: "6px 12px", borderRadius: "10px", border: "1.5px solid #e2e8f0" }}>
               <span style={{ fontSize: "0.82rem", fontWeight: "700", color: "#475569" }}>View Occupancy Date:</span>
               <input 
@@ -1812,35 +1885,35 @@ export default function AdminDashboard({ showAlert }) {
               No buses found. Add some buses to configure routes!
             </div>
           ) : (
-            <div style={{ overflowX: "auto" }}>
-              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.9rem" }}>
+            <div style={{ background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)", width: "100%" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.72rem" }}>
                 <thead>
-                  <tr style={{ background: "#f1f5f9", borderBottom: "2px solid #cbd5e1" }}>
-                    <th style={{ padding: "12px" }}>Bus Details</th>
-                    <th style={{ padding: "12px" }}>Route</th>
-                    <th style={{ padding: "12px" }}>Timings</th>
-                    <th style={{ padding: "12px" }}>Fare</th>
-                    <th style={{ padding: "12px" }}>Type / Features</th>
-                    <th style={{ padding: "12px" }}>Occupancy</th>
-                    <th style={{ padding: "12px", textAlign: "center" }}>Actions</th>
+                  <tr style={{ background: "#ffffff", borderBottom: "1px solid #e2e8f0" }}>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Bus Details</th>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Route</th>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Timings</th>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Fare</th>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Type / Features</th>
+                    <th style={{ padding: "8px 8px", whiteSpace: "nowrap" }}>Occupancy</th>
+                    <th style={{ padding: "8px 8px", textAlign: "center", whiteSpace: "nowrap" }}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {buses.map((bus) => (
+                  {buses.slice((busPage - 1) * busRowsPerPage, busPage * busRowsPerPage).map((bus) => (
                     <tr key={bus.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                      <td style={{ padding: "12px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                      <td style={{ padding: "7px 8px" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", whiteSpace: "nowrap" }}>
                           <span style={{ fontWeight: "700", color: "#1e293b" }}>{bus.busName || bus.name}</span>
                           <span style={{
                             background: bus.fleetStatus === "RESERVE" ? "#fef3c7" : "#ecfdf5",
                             color: bus.fleetStatus === "RESERVE" ? "#92400e" : "#065f46",
-                            fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800"
+                            fontSize: "0.62rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800"
                           }}>
                             {bus.fleetStatus || "ACTIVE"}
                           </span>
+                          {bus.isPrimo && <span style={{ background: "#fef3c7", color: "#d97706", fontSize: "0.62rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", textTransform: "uppercase" }}>Primo</span>}
                         </div>
-                        <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{bus.busCode || `ID: ${bus.id}`} · Hub: {bus.homeHub || bus.source || bus.from}</div>
-                        {bus.isPrimo && <span style={{ background: "#fef3c7", color: "#d97706", fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800", textTransform: "uppercase" }}>Primo</span>}
+                        <div style={{ fontSize: "0.72rem", color: "#64748b", whiteSpace: "nowrap", marginTop: "2px" }}>{bus.busCode || `ID: ${bus.id}`} · Hub: {bus.homeHub || bus.source || bus.from}</div>
                         {(() => {
                           const activeAsg = assignments.find(a => Number(a.busId) === Number(bus.id) && a.date === occupancyDate);
                           if (activeAsg) {
@@ -1860,11 +1933,11 @@ export default function AdminDashboard({ showAlert }) {
                           return null;
                         })()}
                       </td>
-                      <td style={{ padding: "12px" }}>
+                      <td style={{ padding: "7px 8px", whiteSpace: "nowrap", fontWeight: "600", color: "#334155" }}>
                         {bus.source || bus.from} ➔ {bus.destination || bus.to}
                       </td>
-                      <td style={{ padding: "12px" }}>
-                        <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <td style={{ padding: "7px 8px", whiteSpace: "nowrap" }}>
+                        <div style={{ display: "flex", alignItems: "center", gap: "6px", fontWeight: "600", color: "#1e293b" }}>
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ display: "block" }}><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                           {bus.departureTime || bus.dep} - {bus.arrivalTime || bus.arr}
                         </div>
@@ -1873,8 +1946,8 @@ export default function AdminDashboard({ showAlert }) {
                       <td style={{ padding: "12px", fontWeight: "700", color: "#059669" }}>
                         ₹{bus.fare !== undefined ? bus.fare : bus.price}
                       </td>
-                      <td style={{ padding: "12px" }}>
-                        <div style={{ fontSize: "0.8rem", display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                      <td style={{ padding: "7px 8px" }}>
+                        <div style={{ fontSize: "0.76rem", display: "flex", alignItems: "center", gap: "5px", whiteSpace: "nowrap" }}>
                           <span style={{ display: "inline-flex", alignItems: "center", gap: "4px" }}>
                             {bus.isAc ? (
                               <>
@@ -1908,11 +1981,11 @@ export default function AdminDashboard({ showAlert }) {
                             )}
                           </span>
                         </div>
-                        <div style={{ fontSize: "0.75rem", color: "#94a3b8", marginTop: "4px" }}>
+                        <div style={{ fontSize: "0.72rem", color: "#94a3b8", marginTop: "2px", whiteSpace: "nowrap" }}>
                           Seats: {bus.availableSeats !== undefined ? bus.availableSeats : bus.seats} · {bus.freeCancellation ? "Free Cancel" : "No Cancel"}
                         </div>
                       </td>
-                      <td style={{ padding: "12px", minWidth: "150px" }}>
+                      <td style={{ padding: "7px 8px", minWidth: "105px" }}>
                         {(() => {
                            const dateSchedule = tripSchedules.find(ts => Number(ts.busId) === Number(bus.id));
                            const bookedFromBookings = backendBookings.filter(
@@ -1946,57 +2019,223 @@ export default function AdminDashboard({ showAlert }) {
                            );
                          })()}
                       </td>
-                      <td style={{ padding: "12px", textAlign: "center" }}>
-                        <button
-                          type="button"
-                          onClick={() => handleEditBusClick(bus)}
-                          style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", color: "#1e293b", padding: "6px 12px", borderRadius: "6px", cursor: "pointer", marginRight: "6px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setCancelingBus(bus)}
-                          style={{ background: "#fef08a", border: "1px solid #fde047", color: "#92400e", padding: "6px 12px", borderRadius: "6px", cursor: "pointer", marginRight: "6px", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                        >
-                          Cancel Trip
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteBus(bus.id)}
-                          style={{ background: "#fee2e2", border: "1px solid #fca5a5", color: "#991b1b", padding: "6px 12px", borderRadius: "6px", cursor: "pointer", fontWeight: "600", display: "inline-flex", alignItems: "center", gap: "4px" }}
-                        >
-                          <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
-                          Delete
-                        </button>
+                      <td style={{ padding: "7px 8px", textAlign: "center" }}>
+                        <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "center", gap: "4px" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleEditBusClick(bus)}
+                            style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", color: "#1e293b", padding: "4px 7px", borderRadius: "6px", cursor: "pointer", fontWeight: "600", fontSize: "0.7rem", display: "inline-flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap" }}
+                          >
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setCancelingBus(bus)}
+                            style={{ background: "#fef08a", border: "1px solid #fde047", color: "#92400e", padding: "4px 7px", borderRadius: "6px", cursor: "pointer", fontWeight: "600", fontSize: "0.7rem", display: "inline-flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap" }}
+                          >
+                            Cancel Trip
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteBus(bus.id)}
+                            style={{ background: "#fee2e2", border: "1px solid #fca5a5", color: "#991b1b", padding: "4px 7px", borderRadius: "6px", cursor: "pointer", fontWeight: "600", fontSize: "0.7rem", display: "inline-flex", alignItems: "center", gap: "3px", whiteSpace: "nowrap" }}
+                          >
+                            <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/></svg>
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
+              {(() => {
+                const totalEntries = buses.length;
+                const totalPages = Math.max(1, Math.ceil(totalEntries / busRowsPerPage));
+                const safePage = Math.min(busPage, totalPages);
+                const startEntry = totalEntries === 0 ? 0 : (safePage - 1) * busRowsPerPage + 1;
+                const endEntry = Math.min(safePage * busRowsPerPage, totalEntries);
+                const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
+                return (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px", borderTop: "1px solid #e2e8f0", background: "#ffffff", flexWrap: "wrap", gap: "12px", fontSize: "0.8rem", color: "#64748b" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+                      <span>
+                        Showing <strong style={{ color: "#1e293b" }}>{startEntry}</strong> to <strong style={{ color: "#1e293b" }}>{endEntry}</strong> of <strong style={{ color: "#1e293b" }}>{totalEntries}</strong> entries
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span>Rows per page:</span>
+                        <select
+                          value={busRowsPerPage}
+                          onChange={(e) => { setBusRowsPerPage(Number(e.target.value)); setBusPage(1); }}
+                          style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#1e293b", fontWeight: "600", fontSize: "0.8rem", cursor: "pointer" }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setBusPage(1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        «
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setBusPage(safePage - 1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        ‹
+                      </button>
+                      {pageNumbers.map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setBusPage(num)}
+                          style={{
+                            minWidth: "30px",
+                            height: "30px",
+                            padding: "0 8px",
+                            borderRadius: "6px",
+                            border: num === safePage ? "1px solid #cf2e2e" : "1px solid #e2e8f0",
+                            background: num === safePage ? "#cf2e2e" : "#ffffff",
+                            color: num === safePage ? "#ffffff" : "#475569",
+                            cursor: "pointer",
+                            fontWeight: "700",
+                            fontSize: "0.78rem"
+                          }}
+                        >
+                          {num}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setBusPage(safePage + 1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        ›
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setBusPage(totalPages)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        »
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
       )}
 
       {adminTab === "add-bus" && (
-        <form onSubmit={handleSaveBusSubmit} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
-          <div style={{ gridColumn: "span 2" }}>
-            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: "800", color: "#334155", display: "flex", alignItems: "center", gap: "8px" }}>
-              {editingBus ? (
-                <>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 1 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>
-                  Edit Bus Schedule: {editingBus.name}
-                </>
-              ) : (
-                <>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                  Register a New Bus & Timings
-                </>
-              )}
+        <div>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "18px", flexWrap: "wrap", gap: "10px" }}>
+            <h3 style={{ margin: 0, fontSize: "1.2rem", fontWeight: "800", color: "#334155" }}>
+              {editingBus ? `Edit Bus Schedule: ${editingBus.name}` : showAddBusForm ? "Register a New Bus & Timings" : `Added Buses (${allBuses.length})`}
             </h3>
+            <button
+              type="button"
+              onClick={() => {
+                if (editingBus) {
+                  setEditingBus(null);
+                  setShowAddBusForm(false);
+                } else {
+                  setShowAddBusForm(!showAddBusForm);
+                }
+              }}
+              style={{
+                background: showAddBusForm || editingBus ? "#f1f5f9" : "#cf2e2e",
+                color: showAddBusForm || editingBus ? "#334155" : "#ffffff",
+                border: showAddBusForm || editingBus ? "1px solid #cbd5e1" : "none",
+                padding: "9px 18px",
+                borderRadius: "8px",
+                fontWeight: "700",
+                fontSize: "0.85rem",
+                cursor: "pointer",
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px"
+              }}
+            >
+              {showAddBusForm || editingBus ? "← Back to Added Buses" : "+ Add New Bus"}
+            </button>
           </div>
+
+          {!(showAddBusForm || editingBus) ? (
+            <div style={{ background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)", width: "100%" }}>
+              <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.78rem" }}>
+                <thead>
+                  <tr style={{ background: "#ffffff", borderBottom: "1px solid #e2e8f0" }}>
+                    <th style={{ padding: "10px 12px" }}>Bus Name</th>
+                    <th style={{ padding: "10px 12px" }}>Route</th>
+                    <th style={{ padding: "10px 12px" }}>Timings</th>
+                    <th style={{ padding: "10px 12px" }}>Fare</th>
+                    <th style={{ padding: "10px 12px" }}>Status</th>
+                    <th style={{ padding: "10px 12px", textAlign: "center" }}>Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {allBuses.length === 0 ? (
+                    <tr>
+                      <td colSpan={6} style={{ padding: "30px", textAlign: "center", color: "#64748b" }}>
+                        No buses added yet. Click "+ Add New Bus" to register one.
+                      </td>
+                    </tr>
+                  ) : (
+                    allBuses.slice((getTablePageState("add-bus").page - 1) * getTablePageState("add-bus").rowsPerPage, getTablePageState("add-bus").page * getTablePageState("add-bus").rowsPerPage).map((bus) => (
+                      <tr key={bus.id} style={{ borderBottom: "1px solid #e2e8f0" }}>
+                        <td style={{ padding: "9px 12px", fontWeight: "700", color: "#1e293b" }}>
+                          {bus.busName || bus.name}
+                          <span style={{ display: "block", fontSize: "0.7rem", fontWeight: "500", color: "#64748b" }}>{bus.busCode || `ID: ${bus.id}`}</span>
+                        </td>
+                        <td style={{ padding: "9px 12px", color: "#334155", fontWeight: "600" }}>
+                          {bus.source || bus.from} ➔ {bus.destination || bus.to}
+                        </td>
+                        <td style={{ padding: "9px 12px", color: "#475569" }}>
+                          {bus.departureTime || bus.dep} - {bus.arrivalTime || bus.arr}
+                        </td>
+                        <td style={{ padding: "9px 12px", fontWeight: "700", color: "#059669" }}>
+                          ₹{bus.baseFare || bus.fare || bus.price}
+                        </td>
+                        <td style={{ padding: "9px 12px" }}>
+                          <span style={{
+                            background: bus.fleetStatus === "RESERVE" ? "#fef3c7" : "#ecfdf5",
+                            color: bus.fleetStatus === "RESERVE" ? "#92400e" : "#065f46",
+                            fontSize: "0.65rem", padding: "2px 6px", borderRadius: "4px", fontWeight: "800"
+                          }}>
+                            {bus.fleetStatus || "ACTIVE"}
+                          </span>
+                        </td>
+                        <td style={{ padding: "9px 12px", textAlign: "center" }}>
+                          <button
+                            type="button"
+                            onClick={() => handleEditBusClick(bus)}
+                            style={{ background: "#f1f5f9", border: "1px solid #cbd5e1", color: "#1e293b", padding: "4px 10px", borderRadius: "6px", cursor: "pointer", fontWeight: "600", fontSize: "0.72rem" }}
+                          >
+                            Edit
+                          </button>
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+              {renderTablePagination("add-bus", allBuses.length)}
+            </div>
+          ) : (
+        <form onSubmit={handleSaveBusSubmit} style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "20px" }}>
 
           <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
             <label style={{ fontWeight: "700", fontSize: "0.85rem", color: "#475569" }}>Bus Fleet Name *</label>
@@ -2225,6 +2464,8 @@ export default function AdminDashboard({ showAlert }) {
             </button>
           </div>
         </form>
+          )}
+        </div>
       )}
 
       {adminTab === "bookings" && (
@@ -2254,7 +2495,7 @@ export default function AdminDashboard({ showAlert }) {
                         <td style={{ padding: "12px", fontWeight: "700", color: "#cf2e2e" }}>
                           {b.bookingId}
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontWeight: "700" }}>{ (b.passengerName && b.passengerName !== "N/A" && b.passengerName.trim() !== "") ? b.passengerName : "NOT AVAILABLE IN DATABASE" }</div>
                           <div style={{ fontSize: "0.75rem", color: "#64748b" }}>
                             {b.passengerAge !== undefined && b.passengerAge !== null ? `${b.passengerAge} yrs` : "NOT AVAILABLE IN DATABASE"}
@@ -2262,17 +2503,17 @@ export default function AdminDashboard({ showAlert }) {
                             {b.passengerGender || "NOT AVAILABLE IN DATABASE"}
                           </div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div>{b.from} ➔ {b.to}</div>
                           <div style={{ fontSize: "0.75rem", color: "#475569", fontWeight: "700", display: "flex", alignItems: "center", gap: "4px", marginTop: "4px" }}>
                             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
                             {b.date} ({b.dep})
                           </div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontWeight: "600" }}>{b.busName}</div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <span style={{ background: b.passengerGender === "female" ? "#fce7f3" : "#dbeafe", color: b.passengerGender === "female" ? "#9d174d" : "#1e40af", fontSize: "0.8rem", padding: "4px 8px", borderRadius: "6px", fontWeight: "700", whiteSpace: "nowrap", display: "inline-block" }}>
                             Seat {b.seat}
                           </span>
@@ -2332,6 +2573,90 @@ export default function AdminDashboard({ showAlert }) {
                   ))}
                 </tbody>
               </table>
+              {(() => {
+                const totalEntries = buses.length;
+                const totalPages = Math.max(1, Math.ceil(totalEntries / busRowsPerPage));
+                const safePage = Math.min(busPage, totalPages);
+                const startEntry = totalEntries === 0 ? 0 : (safePage - 1) * busRowsPerPage + 1;
+                const endEntry = Math.min(safePage * busRowsPerPage, totalEntries);
+                const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
+                return (
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px", borderTop: "1px solid #e2e8f0", background: "#ffffff", flexWrap: "wrap", gap: "12px", fontSize: "0.8rem", color: "#64748b" }}>
+                    <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+                      <span>
+                        Showing <strong style={{ color: "#1e293b" }}>{startEntry}</strong> to <strong style={{ color: "#1e293b" }}>{endEntry}</strong> of <strong style={{ color: "#1e293b" }}>{totalEntries}</strong> entries
+                      </span>
+                      <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                        <span>Rows per page:</span>
+                        <select
+                          value={busRowsPerPage}
+                          onChange={(e) => { setBusRowsPerPage(Number(e.target.value)); setBusPage(1); }}
+                          style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#1e293b", fontWeight: "600", fontSize: "0.8rem", cursor: "pointer" }}
+                        >
+                          <option value={10}>10</option>
+                          <option value={25}>25</option>
+                          <option value={50}>50</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setBusPage(1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        «
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => setBusPage(safePage - 1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        ‹
+                      </button>
+                      {pageNumbers.map((num) => (
+                        <button
+                          key={num}
+                          type="button"
+                          onClick={() => setBusPage(num)}
+                          style={{
+                            minWidth: "30px",
+                            height: "30px",
+                            padding: "0 8px",
+                            borderRadius: "6px",
+                            border: num === safePage ? "1px solid #cf2e2e" : "1px solid #e2e8f0",
+                            background: num === safePage ? "#cf2e2e" : "#ffffff",
+                            color: num === safePage ? "#ffffff" : "#475569",
+                            cursor: "pointer",
+                            fontWeight: "700",
+                            fontSize: "0.78rem"
+                          }}
+                        >
+                          {num}
+                        </button>
+                      ))}
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setBusPage(safePage + 1)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        ›
+                      </button>
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => setBusPage(totalPages)}
+                        style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}
+                      >
+                        »
+                      </button>
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
         </div>
@@ -2341,7 +2666,7 @@ export default function AdminDashboard({ showAlert }) {
         const feedbacks = JSON.parse(localStorage.getItem("jt_faq_feedback") || "[]");
         return (
           <div>
-            <h3 style={{ margin: "0 0 15px 0", fontSize: "1.2rem", fontWeight: "800", color: "#334155" }}>Passenger FAQ Feedback</h3>
+            <h3 style={{ margin: "0 0 15px 0", fontSize: "1.2rem", fontWeight: "800", color: "#334155" }}>Passenger FAQ Feedback ({JSON.parse(localStorage.getItem("jt_faq_feedback") || "[]").length})</h3>
             {feedbacks.length === 0 ? (
               <div style={{ textAlign: "center", padding: "40px", background: "#f8fafc", borderRadius: "12px", border: "1px dashed #cbd5e1", color: "#64748b" }}>
                 No passenger feedback found for help articles yet.
@@ -2361,7 +2686,7 @@ export default function AdminDashboard({ showAlert }) {
                   <tbody>
                     {feedbacks.map((fb) => (
                       <tr key={fb.feedbackId} style={{ borderBottom: "1px solid #e2e8f0" }}>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontWeight: "700", color: "#1e293b" }}>{fb.passengerName}</div>
                           <div style={{ fontSize: "0.78rem", color: "#475569" }}>Mob: {fb.passengerMobile}</div>
                           <div style={{ fontSize: "0.75rem", color: "#64748b" }}>{fb.passengerEmail}</div>
@@ -2393,6 +2718,7 @@ export default function AdminDashboard({ showAlert }) {
                     ))}
                   </tbody>
                 </table>
+                {renderTablePagination("driver-schedules", assignments.length)}
               </div>
             )}
           </div>
@@ -2469,18 +2795,18 @@ export default function AdminDashboard({ showAlert }) {
                         <td style={{ padding: "12px", fontWeight: "700", color: "#cf2e2e" }}>
                           {cx.bookingId}
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontWeight: "700", color: "#1e293b" }}>{cx.passengerName}</div>
                           <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Seat: {cx.seatNo}</div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div>{cx.route}</div>
                           <div style={{ fontSize: "0.78rem", color: "#475569", fontWeight: "600", marginTop: "4px" }}>Journey Date: {cx.date}</div>
                         </td>
                         <td style={{ padding: "12px", color: "#475569", fontWeight: "500" }}>
                           {cx.reason}
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontSize: "0.8rem", color: "#64748b" }}>Paid: ₹{cx.farePaid}</div>
                           <div style={{ fontSize: "0.8rem", color: "#ef4444" }}>Fee: ₹{cx.cancellationFee}</div>
                           <div style={{ fontSize: "0.85rem", fontWeight: "800", color: "#10b981", marginTop: "2px" }}>Refund: ₹{cx.refundAmount}</div>
@@ -2510,6 +2836,7 @@ export default function AdminDashboard({ showAlert }) {
                     ))}
                   </tbody>
                 </table>
+                {renderTablePagination("driver-schedules", assignments.length)}
               </div>
             )}
           </div>
@@ -2545,15 +2872,15 @@ export default function AdminDashboard({ showAlert }) {
                         <td style={{ padding: "12px", fontWeight: "700", color: "#cf2e2e" }}>
                           {rev.bookingId}
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ fontWeight: "700", color: "#1e293b" }}>{rev.passengerName}</div>
                           <div style={{ fontSize: "0.78rem", color: "#64748b" }}>Mob: {rev.passengerMobile}</div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div>{rev.from} ➔ {rev.to}</div>
                           <div style={{ fontSize: "0.78rem", color: "#64748b", fontWeight: "600", marginTop: "2px" }}>{rev.busName}</div>
                         </td>
-                        <td style={{ padding: "12px" }}>
+                        <td style={{ padding: "7px 8px" }}>
                           <div style={{ display: "flex", gap: "2px", color: "#fbbf24", fontSize: "1.1rem" }}>
                             {[1, 2, 3, 4, 5].map((star) => (
                               <span key={star} style={{ color: star <= rev.rating ? "#fbbf24" : "#cbd5e1" }}>★</span>
@@ -2575,6 +2902,7 @@ export default function AdminDashboard({ showAlert }) {
                     ))}
                   </tbody>
                 </table>
+                {renderTablePagination("driver-schedules", assignments.length)}
               </div>
             )}
           </div>
@@ -2588,78 +2916,62 @@ export default function AdminDashboard({ showAlert }) {
             <p style={{ margin: 0, color: "#64748b", fontSize: "0.85rem", fontWeight: "600" }}>Search and view complete passenger details, trips, payments, and refunds.</p>
           </div>
 
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: "20px", background: "#f8fafc", padding: "24px", borderRadius: "16px", border: "1.5px solid #e2e8f0" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr auto", gap: "16px", alignItems: "end", background: "#f8fafc", padding: "24px", borderRadius: "16px", border: "1.5px solid #e2e8f0" }}>
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <label style={{ fontSize: "0.82rem", fontWeight: "800", color: "#475569" }}>Search by Email</label>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <input
-                  type="email"
-                  placeholder="e.g. priya@gmail.com"
-                  value={searchEmail}
-                  onChange={(e) => {
-                    setSearchEmail(e.target.value);
-                    setSearchPhone("");
-                    setSearchBookingId("");
-                  }}
-                  style={{ flex: 1, padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
-                />
-                <button
-                  type="button"
-                  onClick={() => handlePassengerLookup(null, "email")}
-                  style={{ padding: "10px 16px", background: "#cf2e2e", color: "#ffffff", border: "none", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "0.85rem" }}
-                >
-                  Search
-                </button>
-              </div>
+              <input
+                type="email"
+                placeholder="e.g. priya@gmail.com"
+                value={searchEmail}
+                onChange={(e) => {
+                  setSearchEmail(e.target.value);
+                  setSearchPhone("");
+                  setSearchBookingId("");
+                }}
+                style={{ width: "100%", boxSizing: "border-box", padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
+              />
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <label style={{ fontSize: "0.82rem", fontWeight: "800", color: "#475569" }}>Search by Phone Number</label>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <input
-                  type="text"
-                  placeholder="e.g. 9876543210"
-                  value={searchPhone}
-                  onChange={(e) => {
-                    setSearchPhone(e.target.value);
-                    setSearchEmail("");
-                    setSearchBookingId("");
-                  }}
-                  style={{ flex: 1, padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
-                />
-                <button
-                  type="button"
-                  onClick={() => handlePassengerLookup(null, "phone")}
-                  style={{ padding: "10px 16px", background: "#cf2e2e", color: "#ffffff", border: "none", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "0.85rem" }}
-                >
-                  Search
-                </button>
-              </div>
+              <input
+                type="text"
+                placeholder="e.g. 9876543210"
+                value={searchPhone}
+                onChange={(e) => {
+                  setSearchPhone(e.target.value);
+                  setSearchEmail("");
+                  setSearchBookingId("");
+                }}
+                style={{ width: "100%", boxSizing: "border-box", padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
+              />
             </div>
 
             <div style={{ display: "flex", flexDirection: "column", gap: "6px" }}>
               <label style={{ fontSize: "0.82rem", fontWeight: "800", color: "#475569" }}>Search by Booking ID</label>
-              <div style={{ display: "flex", gap: "8px" }}>
-                <input
-                  type="text"
-                  placeholder="e.g. JT10045"
-                  value={searchBookingId}
-                  onChange={(e) => {
-                    setSearchBookingId(e.target.value);
-                    setSearchEmail("");
-                    setSearchPhone("");
-                  }}
-                  style={{ flex: 1, padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
-                />
-                <button
-                  type="button"
-                  onClick={() => handlePassengerLookup(null, "bookingId")}
-                  style={{ padding: "10px 16px", background: "#cf2e2e", color: "#ffffff", border: "none", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "0.85rem" }}
-                >
-                  Search
-                </button>
-              </div>
+              <input
+                type="text"
+                placeholder="e.g. JT10045"
+                value={searchBookingId}
+                onChange={(e) => {
+                  setSearchBookingId(e.target.value);
+                  setSearchEmail("");
+                  setSearchPhone("");
+                }}
+                style={{ width: "100%", boxSizing: "border-box", padding: "10px 14px", borderRadius: "8px", border: "1.5px solid #cbd5e1", fontSize: "0.88rem" }}
+              />
             </div>
+
+            <button
+              type="button"
+              onClick={() => {
+                const type = searchEmail.trim() ? "email" : searchPhone.trim() ? "phone" : "bookingId";
+                handlePassengerLookup(null, type);
+              }}
+              style={{ padding: "10px 24px", height: "42px", background: "#cf2e2e", color: "#ffffff", border: "none", borderRadius: "8px", fontWeight: "700", cursor: "pointer", fontSize: "0.88rem", whiteSpace: "nowrap" }}
+            >
+              Search
+            </button>
           </div>
 
           {lookupResult ? (
@@ -3047,6 +3359,8 @@ export default function AdminDashboard({ showAlert }) {
         });
 
         const filteredBusStats = Object.values(busStats).filter(s => s.name !== "Unknown Bus");
+        const { page: perfPage, rowsPerPage: perfRowsPerPage } = getTablePageState("bus-performance");
+        const paginatedBusStats = filteredBusStats.slice((perfPage - 1) * perfRowsPerPage, perfPage * perfRowsPerPage);
 
         let mostBookedBus = "N/A";
         let maxBookings = 0;
@@ -3115,124 +3429,120 @@ export default function AdminDashboard({ showAlert }) {
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: "20px" }}>
               
               {/* Card 1: Most Booked Bus */}
-              <div style={{ background: "linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%)", padding: "20px", borderRadius: "16px", border: "1px solid #bfdbfe", boxShadow: "0 4px 12px rgba(59, 130, 246, 0.05)" }}>
-                <span style={{ display: "block", color: "#1e40af", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>Most Booked Bus</span>
-                <span style={{ display: "block", color: "#1e3a8a", fontSize: "1.1rem", fontWeight: "900", wordBreak: "break-word" }}>{mostBookedBus}</span>
-                <span style={{ display: "block", color: "#2563eb", fontSize: "0.82rem", fontWeight: "700", marginTop: "6px" }}>{maxBookings} Active Bookings</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)", color: "#fff", padding: "22px 24px" }}>
+                <span style={{ display: "block", color: "#dbeafe", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: "8px" }}>Most Booked Bus</span>
+                <span style={{ display: "block", color: "#ffffff", fontSize: "1.15rem", fontWeight: "900", wordBreak: "break-word" }}>{mostBookedBus}</span>
+                <span style={{ display: "block", color: "#bfdbfe", fontSize: "0.8rem", fontWeight: "700", marginTop: "6px" }}>{maxBookings} Active Bookings</span>
               </div>
 
               {/* Card 2: Most Cancelled Bus */}
-              <div style={{ background: "linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)", padding: "20px", borderRadius: "16px", border: "1px solid #fca5a5", boxShadow: "0 4px 12px rgba(239, 68, 68, 0.05)" }}>
-                <span style={{ display: "block", color: "#991b1b", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>Most Cancelled Bus</span>
-                <span style={{ display: "block", color: "#7f1d1d", fontSize: "1.1rem", fontWeight: "900", wordBreak: "break-word" }}>{mostCancelledBus}</span>
-                <span style={{ display: "block", color: "#dc2626", fontSize: "0.82rem", fontWeight: "700", marginTop: "6px" }}>{maxCancellations} Cancellations</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #dc2626 0%, #991b1b 100%)", color: "#fff", padding: "22px 24px" }}>
+                <span style={{ display: "block", color: "#fee2e2", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: "8px" }}>Most Cancelled Bus</span>
+                <span style={{ display: "block", color: "#ffffff", fontSize: "1.15rem", fontWeight: "900", wordBreak: "break-word" }}>{mostCancelledBus}</span>
+                <span style={{ display: "block", color: "#fecaca", fontSize: "0.8rem", fontWeight: "700", marginTop: "6px" }}>{maxCancellations} Cancellations</span>
               </div>
 
               {/* Card 3: Highest Revenue Route */}
-              <div style={{ background: "linear-gradient(135deg, #ecfdf5 0%, #d1fae5 100%)", padding: "20px", borderRadius: "16px", border: "1px solid #a7f3d0", boxShadow: "0 4px 12px rgba(16, 185, 129, 0.05)" }}>
-                <span style={{ display: "block", color: "#065f46", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>Highest Revenue Route</span>
-                <span style={{ display: "block", color: "#064e3b", fontSize: "1.1rem", fontWeight: "900", wordBreak: "break-word" }}>{highestRevenueRoute}</span>
-                <span style={{ display: "block", color: "#059669", fontSize: "0.82rem", fontWeight: "700", marginTop: "6px" }}>₹{maxRouteRevenue.toLocaleString()} Revenue</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #059669 0%, #065f46 100%)", color: "#fff", padding: "22px 24px" }}>
+                <span style={{ display: "block", color: "#d1fae5", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: "8px" }}>Highest Revenue Route</span>
+                <span style={{ display: "block", color: "#ffffff", fontSize: "1.15rem", fontWeight: "900", wordBreak: "break-word" }}>{highestRevenueRoute}</span>
+                <span style={{ display: "block", color: "#a7f3d0", fontSize: "0.8rem", fontWeight: "700", marginTop: "6px" }}>₹{maxRouteRevenue.toLocaleString()} Revenue</span>
               </div>
 
               {/* Card 4: Top Traveler */}
-              <div style={{ background: "linear-gradient(135deg, #faf5ff 0%, #f3e8ff 100%)", padding: "20px", borderRadius: "16px", border: "1px solid #e9d5ff", boxShadow: "0 4px 12px rgba(168, 85, 247, 0.05)" }}>
-                <span style={{ display: "block", color: "#6b21a8", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "8px" }}>Top Traveler</span>
-                <span style={{ display: "block", color: "#581c87", fontSize: "1.1rem", fontWeight: "900", wordBreak: "break-word" }}>{topTraveler ? topTraveler.name : "N/A"}</span>
-                <span style={{ display: "block", color: "#7c3aed", fontSize: "0.82rem", fontWeight: "700", marginTop: "6px" }}>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)", color: "#fff", padding: "22px 24px" }}>
+                <span style={{ display: "block", color: "#ede9fe", fontSize: "0.75rem", fontWeight: "800", textTransform: "uppercase", letterSpacing: "0.6px", marginBottom: "8px" }}>Top Traveler</span>
+                <span style={{ display: "block", color: "#ffffff", fontSize: "1.15rem", fontWeight: "900", wordBreak: "break-word" }}>{topTraveler ? topTraveler.name : "N/A"}</span>
+                <span style={{ display: "block", color: "#ddd6fe", fontSize: "0.8rem", fontWeight: "700", marginTop: "6px" }}>
                   {topTraveler ? `${topTraveler.bookings} Bookings (₹${topTraveler.spent.toLocaleString()})` : "0 Bookings"}
                 </span>
               </div>
 
             </div>
 
-            {/* Tables / Lists Grid */}
+            {/* Route Revenue & Top 5 Customers Horizontal Grid */}
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "24px" }}>
               
-              {/* Bus Fleet Performance Table */}
+              {/* Route Performance */}
               <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
-                <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Fleet Performance Breakdown</h4>
+                <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Route Revenue</h4>
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", textAlign: "left" }}>
                     <thead>
                       <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0" }}>
-                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Bus Name</th>
-                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Active</th>
-                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Cancelled</th>
+                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Route</th>
+                        <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Bookings</th>
                         <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Revenue</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredBusStats.map((bus, idx) => (
+                      {Object.values(routeStats).map((route, idx) => (
                         <tr key={idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                          <td style={{ padding: "10px", fontWeight: "600", color: "#1e293b" }}>{bus.name}</td>
-                          <td style={{ padding: "10px", textAlign: "center", color: "#059669", fontWeight: "700" }}>{bus.active}</td>
-                          <td style={{ padding: "10px", textAlign: "center", color: "#dc2626", fontWeight: "700" }}>{bus.cancelled}</td>
-                          <td style={{ padding: "10px", textAlign: "right", color: "#475569", fontWeight: "700" }}>₹{bus.revenue.toLocaleString()}</td>
+                          <td style={{ padding: "10px", fontWeight: "600", color: "#1e293b" }}>{route.route}</td>
+                          <td style={{ padding: "10px", textAlign: "center", fontWeight: "700", color: "#2563eb" }}>{route.bookings}</td>
+                          <td style={{ padding: "10px", textAlign: "right", color: "#475569", fontWeight: "700" }}>₹{route.revenue.toLocaleString()}</td>
                         </tr>
                       ))}
+                      {Object.keys(routeStats).length === 0 && (
+                        <tr>
+                          <td colSpan="3" style={{ padding: "20px", textAlign: "center", color: "#64748b" }}>No active route data available.</td>
+                        </tr>
+                      )}
                     </tbody>
                   </table>
                 </div>
               </div>
 
-              {/* Right Column: Route & Travelers */}
-              <div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
-                
-                {/* Route Performance */}
-                <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
-                  <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Route Revenue</h4>
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", textAlign: "left" }}>
-                      <thead>
-                        <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0" }}>
-                          <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Route</th>
-                          <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Bookings</th>
-                          <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Revenue</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {Object.values(routeStats).map((route, idx) => (
-                          <tr key={idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
-                            <td style={{ padding: "10px", fontWeight: "600", color: "#1e293b" }}>{route.route}</td>
-                            <td style={{ padding: "10px", textAlign: "center", fontWeight: "700", color: "#2563eb" }}>{route.bookings}</td>
-                            <td style={{ padding: "10px", textAlign: "right", color: "#475569", fontWeight: "700" }}>₹{route.revenue.toLocaleString()}</td>
-                          </tr>
-                        ))}
-                        {Object.keys(routeStats).length === 0 && (
-                          <tr>
-                            <td colSpan="3" style={{ padding: "20px", textAlign: "center", color: "#64748b" }}>No active route data available.</td>
-                          </tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                {/* Top Travelers */}
-                <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
-                  <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Top 5 Customers</h4>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
-                    {sortedTravelers.slice(0, 5).map((traveler, idx) => (
-                      <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                        <div>
-                          <span style={{ display: "block", fontSize: "0.85rem", fontWeight: "700", color: "#1e293b" }}>{traveler.name}</span>
-                          <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "500" }}>Mobile: {traveler.mobile}</span>
-                        </div>
-                        <div style={{ textAlign: "right" }}>
-                          <span style={{ display: "block", fontSize: "0.85rem", fontWeight: "800", color: "#7c3aed" }}>{traveler.bookings} bookings</span>
-                          <span style={{ display: "block", fontSize: "0.72rem", color: "#475569", fontWeight: "600" }}>Spent: ₹{traveler.spent.toLocaleString()}</span>
-                        </div>
+              {/* Top Travelers */}
+              <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
+                <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Top 5 Customers</h4>
+                <div style={{ display: "flex", flexDirection: "column", gap: "10px" }}>
+                  {sortedTravelers.slice(0, 5).map((traveler, idx) => (
+                    <div key={idx} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", background: "#f8fafc", padding: "10px 16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
+                      <div>
+                        <span style={{ display: "block", fontSize: "0.85rem", fontWeight: "700", color: "#1e293b" }}>{traveler.name}</span>
+                        <span style={{ display: "block", fontSize: "0.75rem", color: "#64748b", fontWeight: "500" }}>Mobile: {traveler.mobile}</span>
                       </div>
-                    ))}
-                    {sortedTravelers.length === 0 && (
-                      <span style={{ padding: "10px", textAlign: "center", color: "#64748b", fontSize: "0.82rem" }}>No customer data available.</span>
-                    )}
-                  </div>
+                      <div style={{ textAlign: "right" }}>
+                        <span style={{ display: "block", fontSize: "0.85rem", fontWeight: "800", color: "#7c3aed" }}>{traveler.bookings} bookings</span>
+                        <span style={{ display: "block", fontSize: "0.72rem", color: "#475569", fontWeight: "600" }}>Spent: ₹{traveler.spent.toLocaleString()}</span>
+                      </div>
+                    </div>
+                  ))}
+                  {sortedTravelers.length === 0 && (
+                    <span style={{ padding: "10px", textAlign: "center", color: "#64748b", fontSize: "0.82rem" }}>No customer data available.</span>
+                  )}
                 </div>
-
               </div>
 
+            </div>
+
+            {/* Bus Fleet Performance Table */}
+            <div className="jt-insight-card" style={{ padding: "20px" }}>
+              <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Fleet Performance Breakdown</h4>
+              <div style={{ overflowX: "auto" }}>
+                <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.82rem", textAlign: "left" }}>
+                  <thead>
+                    <tr style={{ background: "#f8fafc", borderBottom: "1.5px solid #e2e8f0" }}>
+                      <th style={{ padding: "10px", fontWeight: "700", color: "#475569" }}>Bus Name</th>
+                      <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Active</th>
+                      <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "center" }}>Cancelled</th>
+                      <th style={{ padding: "10px", fontWeight: "700", color: "#475569", textAlign: "right" }}>Revenue</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {paginatedBusStats.map((bus, idx) => (
+                      <tr key={idx} style={{ borderBottom: "1px solid #f1f5f9" }}>
+                        <td style={{ padding: "10px", fontWeight: "600", color: "#1e293b" }}>{bus.name}</td>
+                        <td style={{ padding: "10px", textAlign: "center", color: "#059669", fontWeight: "700" }}>{bus.active}</td>
+                        <td style={{ padding: "10px", textAlign: "center", color: "#dc2626", fontWeight: "700" }}>{bus.cancelled}</td>
+                        <td style={{ padding: "10px", textAlign: "right", color: "#475569", fontWeight: "700" }}>₹{bus.revenue.toLocaleString()}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {renderTablePagination("bus-performance", filteredBusStats.length)}
+              </div>
             </div>
 
           </div>
@@ -3310,26 +3620,26 @@ export default function AdminDashboard({ showAlert }) {
               </div>
 
               {routeAvailability && (
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "12px" }}>
-                  <div style={{ background: "#ffffff", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Route Scheduled Buses</div>
-                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e293b" }}>{routeAvailability.busesScheduledOnDateCount} buses</div>
-                    <div style={{ fontSize: "0.74rem", color: "#475569" }}>{routeAvailability.availableSeatsTotal} / {routeAvailability.scheduledSeatsTotal} seats open</div>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", gap: "14px" }}>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #334155" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>Route Scheduled Buses</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e293b", margin: "4px 0 2px 0" }}>{routeAvailability.busesScheduledOnDateCount} buses</div>
+                    <div style={{ fontSize: "0.72rem", color: "#475569" }}>{routeAvailability.availableSeatsTotal} / {routeAvailability.scheduledSeatsTotal} seats open</div>
                   </div>
-                  <div style={{ background: "#ecfdf5", padding: "12px", borderRadius: "10px", border: "1px solid #a7f3d0" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#065f46", textTransform: "uppercase" }}>Free • Preferred Route</div>
-                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#064e3b" }}>{routeAvailability.driversFreePreferredCount}</div>
-                    <div style={{ fontSize: "0.74rem", color: "#047857" }}>Out of {routeAvailability.driversFreeCount} total free drivers</div>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #059669" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: "800", color: "#059669", textTransform: "uppercase", letterSpacing: "0.5px" }}>Free • Preferred Route</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#064e3b", margin: "4px 0 2px 0" }}>{routeAvailability.driversFreePreferredCount}</div>
+                    <div style={{ fontSize: "0.72rem", color: "#047857" }}>Out of {routeAvailability.driversFreeCount} total free drivers</div>
                   </div>
-                  <div style={{ background: "#eff6ff", padding: "12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Occupied Drivers ({routeAvailability.date})</div>
-                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e3a8a" }}>{routeAvailability.driversOccupiedCount}</div>
-                    <div style={{ fontSize: "0.74rem", color: "#1d4ed8" }}>Assigned to active duties</div>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #2563eb" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: "800", color: "#2563eb", textTransform: "uppercase", letterSpacing: "0.5px" }}>Occupied Drivers ({routeAvailability.date})</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#1e3a8a", margin: "4px 0 2px 0" }}>{routeAvailability.driversOccupiedCount}</div>
+                    <div style={{ fontSize: "0.72rem", color: "#1d4ed8" }}>Assigned to active duties</div>
                   </div>
-                  <div style={{ background: "#fffbeb", padding: "12px", borderRadius: "10px", border: "1px solid #fde68a" }}>
-                    <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#92400e", textTransform: "uppercase" }}>Reserve Buses Free</div>
-                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#78350f" }}>{routeAvailability.reserveBusesFreeCount}</div>
-                    <div style={{ fontSize: "0.74rem", color: "#b45309" }}>Ready for extra trips</div>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #d97706" }}>
+                    <div style={{ fontSize: "0.7rem", fontWeight: "800", color: "#d97706", textTransform: "uppercase", letterSpacing: "0.5px" }}>Reserve Buses Free</div>
+                    <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#78350f", margin: "4px 0 2px 0" }}>{routeAvailability.reserveBusesFreeCount}</div>
+                    <div style={{ fontSize: "0.72rem", color: "#b45309" }}>Ready for extra trips</div>
                   </div>
                 </div>
               )}
@@ -3347,26 +3657,26 @@ export default function AdminDashboard({ showAlert }) {
               )}
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "20px" }}>
-              <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1.5px solid #e2e8f0" }}>
-                <span style={{ display: "block", fontSize: "0.75rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total Drivers</span>
-                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#1e293b", marginTop: "4px" }}>{totalDriversCount}</span>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "18px" }}>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #334155 0%, #0f172a 100%)", color: "#fff", padding: "18px 20px" }}>
+                <span style={{ display: "block", fontSize: "0.74rem", fontWeight: "800", color: "#cbd5e1", textTransform: "uppercase", letterSpacing: "0.5px" }}>Total Drivers</span>
+                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#ffffff", marginTop: "6px" }}>{totalDriversCount}</span>
               </div>
-              <div style={{ background: "#ecfdf5", padding: "16px", borderRadius: "12px", border: "1.5px solid #a7f3d0" }}>
-                <span style={{ display: "block", fontSize: "0.75rem", fontWeight: "800", color: "#065f46", textTransform: "uppercase", letterSpacing: "0.5px" }}>Available Drivers</span>
-                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#064e3b", marginTop: "4px" }}>{availableDriversCount}</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #059669 0%, #065f46 100%)", color: "#fff", padding: "18px 20px" }}>
+                <span style={{ display: "block", fontSize: "0.74rem", fontWeight: "800", color: "#d1fae5", textTransform: "uppercase", letterSpacing: "0.5px" }}>Available Drivers</span>
+                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#ffffff", marginTop: "6px" }}>{availableDriversCount}</span>
               </div>
-              <div style={{ background: "#eff6ff", padding: "16px", borderRadius: "12px", border: "1.5px solid #bfdbfe" }}>
-                <span style={{ display: "block", fontSize: "0.75rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase", letterSpacing: "0.5px" }}>Drivers On Duty</span>
-                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#1e3a8a", marginTop: "4px" }}>{onDutyDriversCount}</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)", color: "#fff", padding: "18px 20px" }}>
+                <span style={{ display: "block", fontSize: "0.74rem", fontWeight: "800", color: "#dbeafe", textTransform: "uppercase", letterSpacing: "0.5px" }}>Drivers On Duty</span>
+                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#ffffff", marginTop: "6px" }}>{onDutyDriversCount}</span>
               </div>
-              <div style={{ background: "#fef2f2", padding: "16px", borderRadius: "12px", border: "1.5px solid #fca5a5" }}>
-                <span style={{ display: "block", fontSize: "0.75rem", fontWeight: "800", color: "#991b1b", textTransform: "uppercase", letterSpacing: "0.5px" }}>On Leave</span>
-                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#7f1d1d", marginTop: "4px" }}>{leaveDriversCount}</span>
+              <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #dc2626 0%, #991b1b 100%)", color: "#fff", padding: "18px 20px" }}>
+                <span style={{ display: "block", fontSize: "0.74rem", fontWeight: "800", color: "#fee2e2", textTransform: "uppercase", letterSpacing: "0.5px" }}>On Leave</span>
+                <span style={{ display: "block", fontSize: "1.8rem", fontWeight: "900", color: "#ffffff", marginTop: "6px" }}>{leaveDriversCount}</span>
               </div>
             </div>
 
-            <div style={{ display: "grid", gridTemplateColumns: "1.6fr 1fr", gap: "24px", alignItems: "start" }}>
+            <div style={{ display: "flex", flexDirection: "column-reverse", gap: "24px" }}>
               <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "16px" }}>
                   <h4 style={{ margin: 0, fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Drivers List</h4>
@@ -3432,7 +3742,7 @@ export default function AdminDashboard({ showAlert }) {
                       </tr>
                     </thead>
                     <tbody>
-                      {filteredDriversList.map((drv) => {
+                      {filteredDriversList.slice((getTablePageState("drivers").page - 1) * getTablePageState("drivers").rowsPerPage, getTablePageState("drivers").page * getTablePageState("drivers").rowsPerPage).map((drv) => {
                         let badgeBg = "#ecfdf5";
                         let badgeColor = "#059669";
                         if (drv.status === "On Duty") {
@@ -3504,7 +3814,7 @@ export default function AdminDashboard({ showAlert }) {
               <div style={{ background: "#ffffff", border: "1.5px solid #e2e8f0", borderRadius: "20px", padding: "20px", boxShadow: "0 4px 12px rgba(0,0,0,0.01)" }}>
                 <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#1e293b", fontFamily: "'Montserrat', sans-serif" }}>Assign Driver to Bus</h4>
                 
-                <form onSubmit={handleAssignDriverSubmit} style={{ display: "flex", flexDirection: "column", gap: "14px" }}>
+                <form onSubmit={handleAssignDriverSubmit} style={{ display: "grid", gridTemplateColumns: "1fr 170px 1fr auto", gap: "12px", alignItems: "end" }}>
                   <div>
                     <label style={{ display: "block", fontSize: "0.8rem", fontWeight: "700", color: "#475569", marginBottom: "6px" }}>Select Bus Schedule</label>
                     <select
@@ -3577,7 +3887,7 @@ export default function AdminDashboard({ showAlert }) {
                     </tr>
                   </thead>
                   <tbody>
-                    {assignments.map((asg) => (
+                    {assignments.slice((getTablePageState("driver-schedules").page - 1) * getTablePageState("driver-schedules").rowsPerPage, getTablePageState("driver-schedules").page * getTablePageState("driver-schedules").rowsPerPage).map((asg) => (
                       <tr key={asg.id} style={{ borderBottom: "1px solid #f1f5f9" }}>
                         <td style={{ padding: "10px", fontWeight: "700", color: "#1e293b" }}>{asg.driverName} <span style={{ fontSize: "0.7rem", color: "#64748b", fontWeight: "500" }}>({asg.driverId})</span></td>
                         <td style={{ padding: "10px", fontWeight: "600", color: "#334155" }}>{asg.busName}</td>
@@ -3604,6 +3914,7 @@ export default function AdminDashboard({ showAlert }) {
                     )}
                   </tbody>
                 </table>
+                {renderTablePagination("driver-schedules", assignments.length)}
               </div>
             </div>
 
@@ -4014,32 +4325,32 @@ export default function AdminDashboard({ showAlert }) {
         return (
           <div style={{ animation: "fadeIn 0.3s ease-in-out" }}>
             <div style={{ marginBottom: "20px" }}>
-              <h3 style={{ margin: 0, fontSize: "1.4rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><line x1="12" y1="1" x2="12" y2="23"></line><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"></path></svg>Dynamic Pricing Manager</h3>
+              <h3 style={{ margin: 0, fontSize: "1.4rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}>Dynamic Pricing Manager</h3>
               <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.82rem", fontWeight: "500" }}>
                 Real-time fare multipliers based on route search patterns, booking pace, weekend surges, and local festivals.
               </p>
             </div>
 
             <>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "16px", marginBottom: "24px" }}>
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Current Base Fare</span>
-                    <span style={{ fontSize: "1.4rem", fontWeight: "800", color: "#0f172a" }}>₹{avgBaseFare.toLocaleString()}</span>
+                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "14px", marginBottom: "24px" }}>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #334155" }}>
+                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Current Base Fare</span>
+                    <span style={{ fontSize: "1.45rem", fontWeight: "900", color: "#0f172a" }}>₹{avgBaseFare.toLocaleString()}</span>
                   </div>
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Current Dynamic Fare</span>
-                    <span style={{ fontSize: "1.4rem", fontWeight: "800", color: "#cf2e2e" }}>₹{avgFinalFare.toLocaleString()}</span>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #cf2e2e" }}>
+                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Current Dynamic Fare</span>
+                    <span style={{ fontSize: "1.45rem", fontWeight: "900", color: "#cf2e2e" }}>₹{avgFinalFare.toLocaleString()}</span>
                   </div>
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Dynamic Increase %</span>
-                    <span style={{ fontSize: "1.4rem", fontWeight: "800", color: "#059669" }}>+{avgIncreasePct.toFixed(1)}%</span>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #059669" }}>
+                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Dynamic Increase %</span>
+                    <span style={{ fontSize: "1.45rem", fontWeight: "900", color: "#059669" }}>+{avgIncreasePct.toFixed(1)}%</span>
                   </div>
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Demand Score</span>
-                    <span style={{ fontSize: "1.4rem", fontWeight: "800", color: "#d97706" }}>{avgDemandScore} / 100</span>
+                  <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #d97706" }}>
+                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Demand Score</span>
+                    <span style={{ fontSize: "1.45rem", fontWeight: "900", color: "#d97706" }}>{avgDemandScore} / 100</span>
                   </div>
-                  <div style={{ background: "#fff", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Pricing Status</span>
+                  <div className="jt-pricing-kpi" style={{ borderTop: `3px solid ${avgIncreasePct > 20 ? "#cf2e2e" : "#059669"}` }}>
+                    <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Pricing Status</span>
                     <span style={{ fontSize: "1rem", fontWeight: "800", color: avgIncreasePct > 20 ? "#cf2e2e" : "#059669" }}>
                       {avgIncreasePct > 20 ? (
                         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", color: "#cf2e2e" }}>
@@ -4053,6 +4364,59 @@ export default function AdminDashboard({ showAlert }) {
                         </span>
                       )}
                     </span>
+                  </div>
+                </div>
+
+                {/* Filters */}
+                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "16px", border: "1.5px solid #e2e8f0", marginBottom: "24px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: "12px" }}>
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Time Period</label>
+                    <select value={filterRange} onChange={(e) => setFilterRange(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "600", outline: "none", background: "#fff" }}>
+                      <option value="today">Today</option>
+                      <option value="yesterday">Yesterday</option>
+                      <option value="last7days">Last 7 Days</option>
+                      <option value="last30days">Last 30 Days</option>
+                      <option value="custom">Custom Range</option>
+                    </select>
+                  </div>
+
+                  {filterRange === "custom" && (
+                    <>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Start Date</label>
+                        <input type="date" value={filterStartDate} onChange={(e) => setFilterStartDate(e.target.value)} style={{ width: "100%", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", boxSizing: "border-box" }} />
+                      </div>
+                      <div>
+                        <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>End Date</label>
+                        <input type="date" value={filterEndDate} onChange={(e) => setFilterEndDate(e.target.value)} style={{ width: "100%", padding: "7px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", boxSizing: "border-box" }} />
+                      </div>
+                    </>
+                  )}
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Source City</label>
+                    <select value={filterSource} onChange={(e) => setFilterSource(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+                      <option value="">All Sources</option>
+                      {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Destination City</label>
+                    <select value={filterDest} onChange={(e) => setFilterDest(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+                      <option value="">All Destinations</option>
+                      {CITIES.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label style={{ display: "block", fontSize: "0.72rem", fontWeight: "700", color: "#475569", marginBottom: "4px" }}>Bus Type</label>
+                    <select value={filterBusType} onChange={(e) => setFilterBusType(e.target.value)} style={{ width: "100%", padding: "8px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", outline: "none", background: "#fff" }}>
+                      <option value="ALL">All Types</option>
+                      <option value="Luxury Volvo">Luxury Volvo AC</option>
+                      <option value="Sleeper">Sleeper</option>
+                      <option value="Seater">Seater</option>
+                    </select>
                   </div>
                 </div>
 
@@ -4173,25 +4537,25 @@ export default function AdminDashboard({ showAlert }) {
 
                 <div style={{ background: "#ffffff", padding: "20px", borderRadius: "16px", border: "1.5px solid #e2e8f0" }}>
                   <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"></polygon><line x1="9" y1="3" x2="9" y2="18"></line><line x1="15" y1="6" x2="15" y2="21"></line></svg>Route Pricing Table</h4>
-                  <div style={{ overflowX: "auto" }}>
-                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.82rem" }}>
+                  <div style={{ overflowX: "auto", background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+                    <table style={{ width: "100%", borderCollapse: "collapse", textAlign: "left", fontSize: "0.78rem" }}>
                       <thead>
-                        <tr style={{ borderBottom: "2px solid #cbd5e1", background: "#f8fafc" }}>
-                          <th style={{ padding: "10px" }}>Route</th>
-                          <th style={{ padding: "10px" }}>Journey Date</th>
-                          <th style={{ padding: "10px" }}>Base Fare</th>
-                          <th style={{ padding: "10px" }}>Final Fare</th>
-                          <th style={{ padding: "10px" }}>Fare Increase %</th>
-                          <th style={{ padding: "10px" }}>Demand Score</th>
-                          <th style={{ padding: "10px" }}>Occupancy %</th>
-                          <th style={{ padding: "10px" }}>Search Count</th>
-                          <th style={{ padding: "10px" }}>Festival</th>
-                          <th style={{ padding: "10px" }}>Weekend</th>
-                          <th style={{ padding: "10px" }}>Dynamic Pricing Reason</th>
+                        <tr style={{ borderBottom: "1px solid #e2e8f0", background: "#ffffff" }}>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Route</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Journey Date</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Base Fare</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Final Fare</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Fare Increase %</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Demand Score</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Occupancy %</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Search Count</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Festival</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Weekend</th>
+                          <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Dynamic Pricing Reason</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {filteredPricing.slice(0, 50).map((r, i) => (
+                        {filteredPricing.slice((getTablePageState("route-pricing").page - 1) * getTablePageState("route-pricing").rowsPerPage, getTablePageState("route-pricing").page * getTablePageState("route-pricing").rowsPerPage).map((r, i) => (
                           <tr key={i} style={{ borderBottom: "1px solid #f1f5f9" }}>
                             <td style={{ padding: "10px", fontWeight: "700" }}>{r.source} ➔ {r.destination}</td>
                             <td style={{ padding: "10px" }}>{r.travel_date}</td>
@@ -4213,6 +4577,122 @@ export default function AdminDashboard({ showAlert }) {
                   </div>
                 </div>
               </>
+          </div>
+        );
+      })()}
+
+      {adminTab === "all-action-alerts" && (() => {
+        const allAlerts = fleetAlertsData?.alerts || [];
+        const visibleAlerts = alertStatusFilter === "ALL"
+          ? allAlerts
+          : allAlerts.filter((a) => a.status === alertStatusFilter);
+
+        return (
+          <div style={{ animation: "fadeIn 0.3s ease-in-out" }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: "20px", flexWrap: "wrap", gap: "12px" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "1.4rem", fontWeight: "800", color: "#0f172a" }}>All Extra-Bus &amp; Reduce-Bus Action Alerts</h3>
+                <p style={{ margin: "4px 0 0 0", color: "#64748b", fontSize: "0.82rem", fontWeight: "500" }}>
+                  Approve dispatches a free reserve bus + assigns a preferred-route driver (or removes an empty low-load trip) directly in PostgreSQL.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdminTab("predictive-analytics")}
+                style={{ padding: "8px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", background: "#f8fafc", color: "#0f172a", fontSize: "0.82rem", fontWeight: "700", cursor: "pointer" }}
+              >
+                ← Back to Predictive Analytics
+              </button>
+            </div>
+
+            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", marginBottom: "18px" }}>
+              {[
+                { id: "PENDING", label: `Pending (${fleetAlertsData?.pendingCount ?? 0})` },
+                { id: "APPROVED", label: `Approved (${fleetAlertsData?.approvedCount ?? 0})` },
+                { id: "REJECTED", label: `Rejected (${fleetAlertsData?.rejectedCount ?? 0})` },
+                { id: "ALL", label: `All (${allAlerts.length})` }
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setAlertStatusFilter(tab.id)}
+                  style={{
+                    padding: "6px 12px",
+                    borderRadius: "8px",
+                    fontSize: "0.76rem",
+                    fontWeight: "800",
+                    cursor: "pointer",
+                    border: alertStatusFilter === tab.id ? "1px solid #cf2e2e" : "1px solid #cbd5e1",
+                    background: alertStatusFilter === tab.id ? "#cf2e2e" : "#f8fafc",
+                    color: alertStatusFilter === tab.id ? "#ffffff" : "#334155"
+                  }}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            {visibleAlerts.length === 0 ? (
+              <div style={{ padding: "30px", textAlign: "center", color: "#64748b", background: "#f8fafc", borderRadius: "12px", border: "1px dashed #cbd5e1" }}>
+                No {alertStatusFilter === "ALL" ? "" : alertStatusFilter.toLowerCase()} bus alerts for this filter.
+              </div>
+            ) : (
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "14px" }}>
+                {visibleAlerts.map((a) => {
+                  const isAdd = a.alertType === "ADD_BUS";
+                  const isPending = a.status === "PENDING";
+                  const isApproved = a.status === "APPROVED";
+                  const busy = decidingAlertKey === a.alertKey;
+                  const cardBg = isApproved ? "#f0fdf4" : (a.status === "REJECTED" ? "#f8fafc" : (isAdd ? "#fef2f2" : "#fffbeb"));
+                  const cardBorder = isApproved ? "#86efac" : (a.status === "REJECTED" ? "#cbd5e1" : (isAdd ? "#fca5a5" : "#fcd34d"));
+                  const accentColor = isApproved ? "#166534" : (a.status === "REJECTED" ? "#475569" : (isAdd ? "#991b1b" : "#92400e"));
+
+                  return (
+                    <div key={a.alertKey} style={{ background: cardBg, border: `1.5px solid ${cardBorder}`, borderRadius: "14px", padding: "16px", display: "flex", flexDirection: "column", justifyContent: "space-between", gap: "10px" }}>
+                      <div>
+                        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px", marginBottom: "6px" }}>
+                          <span style={{ fontSize: "0.72rem", fontWeight: "900", textTransform: "uppercase", color: accentColor }}>
+                            {a.suggestionTitle}
+                          </span>
+                          <span style={{ fontSize: "0.68rem", fontWeight: "800", padding: "2px 8px", borderRadius: "999px", background: "#ffffff", color: accentColor, border: `1px solid ${cardBorder}` }}>
+                            {a.status}
+                          </span>
+                        </div>
+                        <div style={{ fontSize: "0.95rem", fontWeight: "900", color: "#0f172a", marginBottom: "4px" }}>
+                          {a.routeLabel} · {a.date} ({a.dayOfWeek})
+                        </div>
+                        <div style={{ fontSize: "0.76rem", color: "#475569", marginBottom: "8px" }}>
+                          <strong>Why:</strong> {a.reasonText}
+                        </div>
+                        <div style={{ fontSize: "0.74rem", color: "#334155", background: "rgba(255,255,255,0.7)", padding: "8px 10px", borderRadius: "8px" }}>
+                          <strong>Expected Load:</strong> {a.predictedPassengers} passengers vs. {a.capacitySeats} seats ({a.predictedOccupancyPct}% full)
+                        </div>
+                      </div>
+                      {isPending && (
+                        <div style={{ display: "flex", gap: "8px" }}>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAlertDecision(a, "APPROVE")}
+                            style={{ flex: 1, padding: "9px 12px", background: isAdd ? "#cf2e2e" : "#059669", color: "#ffffff", border: "none", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                          >
+                            {busy ? "Applying..." : (isAdd ? "✓ Approve & Dispatch Bus" : "✓ Approve & Reduce Bus")}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => handleAlertDecision(a, "REJECT")}
+                            style={{ padding: "9px 14px", background: "#ffffff", color: "#475569", border: "1px solid #cbd5e1", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer", opacity: busy ? 0.6 : 1 }}
+                          >
+                            ✕ Reject
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
           </div>
         );
       })()}
@@ -4349,8 +4829,8 @@ export default function AdminDashboard({ showAlert }) {
                           onClick={() => setMlHorizonDays(d)}
                           style={{
                             padding: "7px 12px", borderRadius: "8px", fontSize: "0.8rem", fontWeight: "800", cursor: "pointer",
-                            border: mlHorizonDays === d ? "1px solid #2563eb" : "1px solid #cbd5e1",
-                            background: mlHorizonDays === d ? "#2563eb" : "#f8fafc",
+                            border: mlHorizonDays === d ? "1px solid #cf2e2e" : "1px solid #cbd5e1",
+                            background: mlHorizonDays === d ? "#cf2e2e" : "#f8fafc",
                             color: mlHorizonDays === d ? "#ffffff" : "#334155"
                           }}
                         >
@@ -4387,34 +4867,34 @@ export default function AdminDashboard({ showAlert }) {
                     </div>
                   ) : (
                     <>
-                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "12px", marginBottom: "18px" }}>
-                        <div style={{ background: "#eff6ff", padding: "12px", borderRadius: "10px", border: "1px solid #bfdbfe" }}>
-                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#1e40af", textTransform: "uppercase" }}>Expected Passengers</div>
-                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e3a8a" }}>{totalPred.toLocaleString()} Passengers</div>
-                          <div style={{ fontSize: "0.74rem", color: "#1d4ed8" }}>Total across {mlList.length} upcoming trips/days</div>
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(185px, 1fr))", gap: "16px", marginBottom: "20px" }}>
+                        <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #2563eb 0%, #1e40af 100%)", color: "#fff", padding: "18px 20px" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#dbeafe", textTransform: "uppercase", letterSpacing: "0.5px" }}>Expected Passengers</div>
+                          <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#ffffff", margin: "6px 0 2px 0" }}>{totalPred.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.72rem", color: "#bfdbfe" }}>Total across {mlList.length} upcoming trips/days</div>
                         </div>
-                        <div style={{ background: "#f8fafc", padding: "12px", borderRadius: "10px", border: "1px solid #e2e8f0" }}>
-                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#64748b", textTransform: "uppercase" }}>Last Year (Same Weekday)</div>
-                          <div style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e293b" }}>{totalLy.toLocaleString()} Passengers</div>
-                          <div style={{ fontSize: "0.74rem", fontWeight: "700", color: totalYoyPct >= 0 ? "#059669" : "#dc2626" }}>
+                        <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #334155 0%, #0f172a 100%)", color: "#fff", padding: "18px 20px" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#cbd5e1", textTransform: "uppercase", letterSpacing: "0.5px" }}>Last Year (Same Weekday)</div>
+                          <div style={{ fontSize: "1.45rem", fontWeight: "900", color: "#ffffff", margin: "6px 0 2px 0" }}>{totalLy.toLocaleString()} Passengers</div>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "700", color: totalYoyPct >= 0 ? "#6ee7b7" : "#fca5a5" }}>
                             {totalYoyPct >= 0 ? `+${totalYoyPct}% more than last year` : `${Math.abs(totalYoyPct)}% less than last year`}
                           </div>
                         </div>
-                        <div style={{ background: "#faf5ff", padding: "12px", borderRadius: "10px", border: "1px solid #e9d5ff" }}>
-                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#6b21a8", textTransform: "uppercase" }}>Busiest Day Ahead</div>
-                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: "#581c87" }}>
+                        <div className="jt-kpi-card" style={{ background: "linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)", color: "#fff", padding: "18px 20px" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: "#ede9fe", textTransform: "uppercase", letterSpacing: "0.5px" }}>Busiest Day Ahead</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: "#ffffff", margin: "6px 0 2px 0" }}>
                             {peakRow ? `${peakRow.predictedPassengers} Passengers` : "-"}
                           </div>
-                          <div style={{ fontSize: "0.74rem", color: "#7e22ce" }}>
+                          <div style={{ fontSize: "0.72rem", color: "#ddd6fe" }}>
                             {peakRow ? `${peakRow.dayOfWeek}, ${peakRow.date} (${peakRow.routeLabel})` : ""}
                           </div>
                         </div>
-                        <div style={{ background: overCapCount > 0 ? "#fef2f2" : "#ecfdf5", padding: "12px", borderRadius: "10px", border: `1px solid ${overCapCount > 0 ? "#fecaca" : "#a7f3d0"}` }}>
-                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: overCapCount > 0 ? "#991b1b" : "#065f46", textTransform: "uppercase" }}>Bus Shortage & Festivals</div>
-                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: overCapCount > 0 ? "#7f1d1d" : "#064e3b" }}>
+                        <div className="jt-kpi-card" style={{ background: overCapCount > 0 ? "linear-gradient(135deg, #dc2626 0%, #991b1b 100%)" : "linear-gradient(135deg, #059669 0%, #065f46 100%)", color: "#fff", padding: "18px 20px" }}>
+                          <div style={{ fontSize: "0.72rem", fontWeight: "800", color: overCapCount > 0 ? "#fee2e2" : "#d1fae5", textTransform: "uppercase", letterSpacing: "0.5px" }}>Bus Shortage & Festivals</div>
+                          <div style={{ fontSize: "1.35rem", fontWeight: "900", color: "#ffffff", margin: "6px 0 2px 0" }}>
                             {overCapCount > 0 ? `${overCapCount} Days Short on Seats` : "Enough Buses Planned"}
                           </div>
-                          <div style={{ fontSize: "0.74rem", color: overCapCount > 0 ? "#b91c1c" : "#047857" }}>{festDaysCount} festival travel days marked</div>
+                          <div style={{ fontSize: "0.72rem", color: overCapCount > 0 ? "#fecaca" : "#a7f3d0" }}>{festDaysCount} festival travel days marked</div>
                         </div>
                       </div>
 
@@ -4429,47 +4909,48 @@ export default function AdminDashboard({ showAlert }) {
                         horizonDays={mlHorizonDays}
                       />
 
-                      <div style={{ overflowX: "auto", maxHeight: "360px", overflowY: "auto", border: "1px solid #e2e8f0", borderRadius: "10px" }}>
-                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.8rem", textAlign: "left" }}>
-                          <thead style={{ position: "sticky", top: 0, background: "#f1f5f9", zIndex: 1 }}>
-                            <tr style={{ borderBottom: "1.5px solid #cbd5e1" }}>
-                              <th style={{ padding: "10px" }}>Travel Date</th>
-                              <th style={{ padding: "10px" }}>Route</th>
-                              <th style={{ padding: "10px" }}>Upcoming Festival / Event</th>
-                              <th style={{ padding: "10px", textAlign: "right" }}>Expected Passengers</th>
-                              <th style={{ padding: "10px", textAlign: "right" }}>Last Year Passengers</th>
-                              <th style={{ padding: "10px", textAlign: "right" }}>vs. Last Year</th>
-                              <th style={{ padding: "10px", textAlign: "center" }}>Buses Needed vs. Planned</th>
-                              <th style={{ padding: "10px" }}>Main Reason</th>
+                      <div style={{ background: "#ffffff", border: "1px solid #e2e8f0", borderRadius: "12px", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+                        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.7rem", textAlign: "left" }}>
+                          <thead style={{ background: "#ffffff" }}>
+                            <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
+                              <th style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>Travel Date</th>
+                              <th style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>Route</th>
+                              <th style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>Festival / Event</th>
+                              <th style={{ padding: "8px 6px", textAlign: "right", whiteSpace: "nowrap" }}>Expected</th>
+                              <th style={{ padding: "8px 6px", textAlign: "right", whiteSpace: "nowrap" }}>Last Year</th>
+                              <th style={{ padding: "8px 6px", textAlign: "right", whiteSpace: "nowrap" }}>vs. Last Yr</th>
+                              <th style={{ padding: "8px 6px", textAlign: "center", whiteSpace: "nowrap" }}>Buses (Need/Plan)</th>
+                              <th style={{ padding: "8px 6px", whiteSpace: "nowrap" }}>Main Reason</th>
                             </tr>
                           </thead>
                           <tbody>
-                            {mlList.slice(0, 60).map((r) => {
+                            {mlList.slice((getTablePageState("predictive-forecast").page - 1) * getTablePageState("predictive-forecast").rowsPerPage, getTablePageState("predictive-forecast").page * getTablePageState("predictive-forecast").rowsPerPage).map((r) => {
                               const over = (r.busGap || 0) > 0;
-                              let festLabel = "";
+                              let festSubLabel = "";
                               if (r.festivalName) {
                                 if (r.daysFromFestival === 0) {
-                                  festLabel = `${r.festivalName} Day`;
+                                  festSubLabel = "Festival Day";
                                 } else if (r.daysFromFestival < 0) {
                                   const dAbs = Math.abs(r.daysFromFestival);
-                                  festLabel = `${r.festivalName} (${dAbs} ${dAbs === 1 ? "day" : "days"} before)`;
+                                  festSubLabel = `(${dAbs} ${dAbs === 1 ? "day" : "days"} before)`;
                                 } else {
-                                  festLabel = `${r.festivalName} (${r.daysFromFestival} ${r.daysFromFestival === 1 ? "day" : "days"} after)`;
+                                  festSubLabel = `(${r.daysFromFestival} ${r.daysFromFestival === 1 ? "day" : "days"} after)`;
                                 }
                               }
                               return (
                                 <tr key={`${r.routeId}-${r.date}`} style={{ borderBottom: "1px solid #f1f5f9", background: r.festivalName ? "#faf5ff" : "#ffffff" }}>
-                                  <td style={{ padding: "9px 10px", fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap" }}>
-                                    {r.date} <span style={{ color: r.isWeekend ? "#2563eb" : "#64748b", fontSize: "0.74rem" }}>({r.dayOfWeek}{r.isWeekend ? " · Weekend" : ""})</span>
+                                  <td style={{ padding: "7px 8px", fontWeight: "700", color: "#1e293b", whiteSpace: "nowrap" }}>
+                                    {r.date} <span style={{ color: r.isWeekend ? "#2563eb" : "#64748b", fontSize: "0.7rem" }}>({r.dayOfWeek}{r.isWeekend ? " · Weekend" : ""})</span>
                                   </td>
-                                  <td style={{ padding: "9px 10px", fontWeight: "600", color: "#334155", whiteSpace: "nowrap" }}>{r.routeLabel}</td>
-                                  <td style={{ padding: "9px 10px" }}>
+                                  <td style={{ padding: "7px 8px", fontWeight: "600", color: "#334155", whiteSpace: "nowrap" }}>{r.routeLabel}</td>
+                                  <td style={{ padding: "7px 8px" }}>
                                     {r.festivalName ? (
-                                      <span style={{ background: "#ede9fe", color: "#6d28d9", padding: "2px 8px", borderRadius: "999px", fontSize: "0.7rem", fontWeight: "800", whiteSpace: "nowrap" }}>
-                                        {festLabel}
+                                      <span style={{ display: "inline-block", background: "#ede9fe", color: "#6d28d9", padding: "3px 8px", borderRadius: "8px", fontSize: "0.68rem", fontWeight: "800", lineHeight: "1.25", textAlign: "center" }}>
+                                        <div>{r.festivalName}</div>
+                                        <div style={{ fontSize: "0.62rem", fontWeight: "700", opacity: 0.85 }}>{festSubLabel}</div>
                                       </span>
                                     ) : (
-                                      <span style={{ color: "#94a3b8", fontSize: "0.74rem" }}>Normal Day</span>
+                                      <span style={{ color: "#94a3b8", fontSize: "0.72rem" }}>Normal Day</span>
                                     )}
                                   </td>
                                   <td style={{ padding: "9px 10px", textAlign: "right", fontWeight: "900", color: over ? "#dc2626" : "#1e3a8a" }}>
@@ -4487,7 +4968,7 @@ export default function AdminDashboard({ showAlert }) {
                                       {over ? `+${r.busGap} Extra Bus Needed` : `${r.capacitySeats} seats capacity (OK)`}
                                     </div>
                                   </td>
-                                  <td style={{ padding: "9px 10px", color: "#475569", fontSize: "0.75rem" }}>
+                                  <td style={{ padding: "7px 8px", color: "#475569", fontSize: "0.7rem", minWidth: "180px", lineHeight: "1.35" }}>
                                     {r.reasonSummary}
                                   </td>
                                 </tr>
@@ -4495,6 +4976,7 @@ export default function AdminDashboard({ showAlert }) {
                             })}
                           </tbody>
                         </table>
+                        {renderTablePagination("predictive-forecast", mlList.length)}
                       </div>
                     </>
                   )}
@@ -4512,15 +4994,36 @@ export default function AdminDashboard({ showAlert }) {
               return (
                 <div style={{ background: "#ffffff", border: "1.5px solid #cbd5e1", borderRadius: "16px", padding: "22px", marginBottom: "24px", boxShadow: "0 4px 14px rgba(15,23,42,0.03)" }}>
                   <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
-                    <div>
-                      <h4 style={{ margin: 0, fontSize: "1.12rem", fontWeight: "900", color: "#0f172a" }}>
-                        Extra-Bus &amp; Reduce-Bus Action Alerts
-                      </h4>
-                      <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
-                        Approve dispatches a free reserve bus + assigns a preferred-route driver (or removes an empty low-load trip) directly in PostgreSQL.
-                      </p>
+                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", width: "100%", gap: "12px", flexWrap: "wrap" }}>
+                      <div>
+                        <h4 style={{ margin: 0, fontSize: "1.12rem", fontWeight: "900", color: "#0f172a" }}>
+                          Extra-Bus &amp; Reduce-Bus Action Alerts
+                        </h4>
+                        <p style={{ margin: "4px 0 0 0", fontSize: "0.8rem", color: "#64748b" }}>
+                          Approve dispatches a free reserve bus + assigns a preferred-route driver (or removes an empty low-load trip) directly in PostgreSQL.
+                        </p>
+                      </div>
+                      {visibleAlerts.length > 2 && (
+                        <button
+                          type="button"
+                          onClick={() => setAdminTab("all-action-alerts")}
+                          style={{
+                            padding: "6px 14px",
+                            borderRadius: "999px",
+                            border: "1px solid #bfdbfe",
+                            background: "#eff6ff",
+                            color: "#1d4ed8",
+                            fontSize: "0.76rem",
+                            fontWeight: "800",
+                            cursor: "pointer",
+                            whiteSpace: "nowrap"
+                          }}
+                        >
+                          Show More →
+                        </button>
+                      )}
                     </div>
-                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", width: "100%", alignItems: "center" }}>
                       {[
                         { id: "PENDING", label: `Pending (${fleetAlertsData?.pendingCount || 0})` },
                         { id: "APPROVED", label: `Approved (${fleetAlertsData?.approvedCount || 0})` },
@@ -4533,8 +5036,8 @@ export default function AdminDashboard({ showAlert }) {
                           onClick={() => setAlertStatusFilter(tab.id)}
                           style={{
                             padding: "6px 12px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: "800", cursor: "pointer",
-                            border: alertStatusFilter === tab.id ? "1px solid #0f172a" : "1px solid #cbd5e1",
-                            background: alertStatusFilter === tab.id ? "#0f172a" : "#f8fafc",
+                            border: alertStatusFilter === tab.id ? "1px solid #cf2e2e" : "1px solid #cbd5e1",
+                            background: alertStatusFilter === tab.id ? "#cf2e2e" : "#f8fafc",
                             color: alertStatusFilter === tab.id ? "#ffffff" : "#334155"
                           }}
                         >
@@ -4553,8 +5056,8 @@ export default function AdminDashboard({ showAlert }) {
                       No {alertStatusFilter === "ALL" ? "" : alertStatusFilter.toLowerCase()} bus alerts for this filter.
                     </div>
                   ) : (
-                    <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(330px, 1fr))", gap: "14px" }}>
-                      {visibleAlerts.map((a) => {
+                    <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: "14px" }}>
+                      {visibleAlerts.slice(0, 2).map((a) => {
                         const isAdd = a.alertType === "ADD_BUS";
                         const isPending = a.status === "PENDING";
                         const isApproved = a.status === "APPROVED";
@@ -4631,44 +5134,44 @@ export default function AdminDashboard({ showAlert }) {
             })()}
 
             {/* Current demand analysis (Live Telemetry) */}
-            <div style={{ background: "#ffffff", padding: "24px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px" }}>
+            <div className="jt-insight-card" style={{ padding: "24px", marginBottom: "24px" }}>
               <h4 style={{ margin: "0 0 16px 0", fontSize: "1rem", fontWeight: "800", color: "#0f172a", display: "flex", alignItems: "center" }}><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0f172a" strokeWidth="2.5" style={{ marginRight: "8px" }}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline></svg>Current Demand Analysis</h4>
-              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "16px" }}>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Searches</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#0f172a" }}>{totalIntents}</span>
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: "14px" }}>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #334155" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Searches</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#0f172a" }}>{totalIntents}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Bus Views</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#0f172a" }}>{busViewsVal}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #475569" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Bus Views</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#0f172a" }}>{busViewsVal}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #e2e8f0" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Seat Selections</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#0f172a" }}>{seatSelectionsVal}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #6366f1" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Seat Selections</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#0f172a" }}>{seatSelectionsVal}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #059669" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#059669", fontWeight: "700" }}>Successful Bookings</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#059669" }}>{successfulBookingsVal}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #059669" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#059669", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Successful Bookings</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#059669" }}>{successfulBookingsVal}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #dc2626" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#dc2626", fontWeight: "700" }}>Failed Bookings</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#dc2626" }}>{failedBookingsVal}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #dc2626" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#dc2626", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Failed Bookings</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#dc2626" }}>{failedBookingsVal}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Passenger Count</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#1e293b" }}>{passengerCountVal}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #0ea5e9" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Passenger Count</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e293b" }}>{passengerCountVal}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Revenue</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#1e293b" }}>₹{revenueVal.toLocaleString()}</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #10b981" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Revenue</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#1e293b" }}>₹{revenueVal.toLocaleString()}</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Occupancy</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#d97706" }}>{avgOccupancyVal}%</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #d97706" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Occupancy</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#d97706" }}>{avgOccupancyVal}%</span>
                 </div>
-                <div style={{ background: "#f8fafc", padding: "16px", borderRadius: "12px", border: "1px solid #cbd5e1" }}>
-                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700" }}>Conversion Rate</span>
-                  <span style={{ fontSize: "1.3rem", fontWeight: "800", color: "#2563eb" }}>{conversionRateVal}%</span>
+                <div className="jt-pricing-kpi" style={{ borderTop: "3px solid #2563eb" }}>
+                  <span style={{ display: "block", fontSize: "0.7rem", color: "#64748b", fontWeight: "700", textTransform: "uppercase", letterSpacing: "0.5px", marginBottom: "4px" }}>Conversion Rate</span>
+                  <span style={{ fontSize: "1.4rem", fontWeight: "900", color: "#2563eb" }}>{conversionRateVal}%</span>
                 </div>
               </div>
             </div>
