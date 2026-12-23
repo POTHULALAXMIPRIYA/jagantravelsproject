@@ -12,6 +12,7 @@ import FestivalCalendarPanel from "./FestivalCalendarPanel.jsx";
 import MissedDemandPanel from "./MissedDemandPanel.jsx";
 import RoutePricingRulesPanel from "./RoutePricingRulesPanel.jsx";
 import PriceLockAndHistoryPanel from "./PriceLockAndHistoryPanel.jsx";
+import OffersManagerPanel from "./OffersManagerPanel.jsx";
 
 const CITIES = ["Bengaluru", "Chennai", "Vijayawada", "Madurai", "Bangalore", "Coimbatore", "Trichy", "Hyderabad", "Salem"];
 
@@ -1636,6 +1637,18 @@ export default function AdminDashboard({ showAlert }) {
                 <line x1="11" y1="8" x2="11" y2="14"/>
               </svg>
               <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Missed Demand</span>
+            </button>
+            <button
+              type="button"
+              className={`jt-admin-nav-btn ${adminTab === "offers" ? "active" : ""}`}
+              onClick={() => setAdminTab("offers")}
+              style={{ width: "100%", padding: "12px 16px", borderRadius: "8px", border: "1px solid #cbd5e1", fontWeight: "700", cursor: "pointer", background: adminTab === "offers" ? "#cf2e2e" : "#fff", color: adminTab === "offers" ? "#fff" : "#334155", display: "flex", alignItems: "center", gap: "10px", fontSize: "0.85rem", transition: "all 0.2s", boxSizing: "border-box" }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" style={{ display: "block", flexShrink: 0 }}>
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                <line x1="7" y1="7" x2="7.01" y2="7"/>
+              </svg>
+              <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>Frequency Offers</span>
             </button>
           </div>
         </div>
@@ -3903,6 +3916,10 @@ export default function AdminDashboard({ showAlert }) {
             fetchMlForecast(mlRouteFilter, mlHorizonDays, mlStartDate);
           }}
         />
+      )}
+
+      {adminTab === "offers" && (
+        <OffersManagerPanel showAlert={showAlert} />
       )}
 
       {adminTab === "dynamic-pricing" && (
