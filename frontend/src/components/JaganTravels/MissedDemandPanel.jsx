@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import axios from "axios";
 
 function MissedDemandSvgChart({ items }) {
@@ -93,6 +93,25 @@ function MissedDemandSvgChart({ items }) {
 }
 
 export default function MissedDemandPanel({ showAlert, onFleetChanged }) {
+  const [routeOpen, setRouteOpen] = useState(false);
+  const [hoveredRoute, setHoveredRoute] = useState(null);
+  const routeRef = useRef(null);
+  const [modeOpen, setModeOpen] = useState(false);
+  const [hoveredMode, setHoveredMode] = useState(null);
+  const modeRef = useRef(null);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (routeRef.current && !routeRef.current.contains(e.target)) {
+        setRouteOpen(false);
+      }
+      if (modeRef.current && !modeRef.current.contains(e.target)) {
+        setModeOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, []);
   const [routeFilter, setRouteFilter] = useState("ALL");
   const [horizonDays, setHorizonDays] = useState(14);
   const [mode, setMode] = useState("ALL");
@@ -231,19 +250,91 @@ export default function MissedDemandPanel({ showAlert, onFleetChanged }) {
         background: "#f8fafc", border: "1px solid #e2e8f0", borderRadius: "12px", padding: "12px 14px", marginBottom: "18px"
       }}>
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-          <select
-            value={routeFilter}
-            onChange={(e) => setRouteFilter(e.target.value)}
-            style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.82rem", fontWeight: "700" }}
-          >
-            <option value="ALL">All 6 Key Routes</option>
-            <option value="R1">Bengaluru ➔ Chennai</option>
-            <option value="R2">Chennai ➔ Bengaluru</option>
-            <option value="R3">Bengaluru ➔ Vijayawada</option>
-            <option value="R4">Vijayawada ➔ Bengaluru</option>
-            <option value="R5">Chennai ➔ Madurai</option>
-            <option value="R6">Madurai ➔ Chennai</option>
-          </select>
+          <div ref={routeRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setRouteOpen((prev) => !prev)}
+              style={{
+                padding: "7px 10px",
+                borderRadius: "8px",
+                border: routeOpen ? "1.5px solid #cf2e2e" : "1px solid #cbd5e1",
+                fontSize: "0.82rem",
+                fontWeight: "700",
+                background: "#ffffff",
+                color: "#1e293b",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                cursor: "pointer"
+              }}
+            >
+              <span>
+                {({
+                  ALL: "All 6 Key Routes",
+                  R1: "Bengaluru ➔ Chennai",
+                  R2: "Chennai ➔ Bengaluru",
+                  R3: "Bengaluru ➔ Vijayawada",
+                  R4: "Vijayawada ➔ Bengaluru",
+                  R5: "Chennai ➔ Madurai",
+                  R6: "Madurai ➔ Chennai"
+                })[routeFilter] || "All 6 Key Routes"}
+              </span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" style={{ transform: routeOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.15s" }}>
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            {routeOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 4px)",
+                  left: 0,
+                  minWidth: "210px",
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "8px",
+                  boxShadow: "0 10px 25px rgba(15, 23, 42, 0.12)",
+                  zIndex: 50,
+                  overflow: "hidden"
+                }}
+              >
+                {[
+                  { value: "ALL", label: "All 6 Key Routes" },
+                  { value: "R1", label: "Bengaluru ➔ Chennai" },
+                  { value: "R2", label: "Chennai ➔ Bengaluru" },
+                  { value: "R3", label: "Bengaluru ➔ Vijayawada" },
+                  { value: "R4", label: "Vijayawada ➔ Bengaluru" },
+                  { value: "R5", label: "Chennai ➔ Madurai" },
+                  { value: "R6", label: "Madurai ➔ Chennai" }
+                ].map((opt) => {
+                  const isSelected = routeFilter === opt.value;
+                  const isHovered = hoveredRoute === opt.value;
+                  return (
+                    <div
+                      key={opt.value}
+                      onMouseEnter={() => setHoveredRoute(opt.value)}
+                      onMouseLeave={() => setHoveredRoute(null)}
+                      onClick={() => {
+                        setRouteFilter(opt.value);
+                        setRouteOpen(false);
+                      }}
+                      style={{
+                        padding: "9px 12px",
+                        fontSize: "0.82rem",
+                        fontWeight: isSelected ? "800" : "600",
+                        cursor: "pointer",
+                        background: isSelected ? "#cf2e2e" : isHovered ? "#fef2f2" : "#ffffff",
+                        color: isSelected ? "#ffffff" : isHovered ? "#cf2e2e" : "#334155",
+                        transition: "background 0.12s, color 0.12s"
+                      }}
+                    >
+                      {opt.label}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           {[7, 14, 30].map((d) => (
             <button
@@ -252,9 +343,10 @@ export default function MissedDemandPanel({ showAlert, onFleetChanged }) {
               onClick={() => setHorizonDays(d)}
               style={{
                 padding: "7px 11px", borderRadius: "8px", fontSize: "0.78rem", fontWeight: "800", cursor: "pointer",
-                border: horizonDays === d ? "1px solid #2563eb" : "1px solid #cbd5e1",
-                background: horizonDays === d ? "#2563eb" : "#ffffff",
-                color: horizonDays === d ? "#ffffff" : "#334155"
+                border: horizonDays === d ? "1px solid #cf2e2e" : "1px solid #cbd5e1",
+                background: horizonDays === d ? "#cf2e2e" : "#ffffff",
+                color: horizonDays === d ? "#ffffff" : "#334155",
+                transition: "all 0.15s"
               }}
             >
               Next {d} Days
@@ -263,14 +355,76 @@ export default function MissedDemandPanel({ showAlert, onFleetChanged }) {
         </div>
 
         <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
-          <select
-            value={mode}
-            onChange={(e) => setMode(e.target.value)}
-            style={{ padding: "7px 10px", borderRadius: "8px", border: "1px solid #cbd5e1", fontSize: "0.8rem", fontWeight: "700" }}
-          >
-            <option value="ALL">All Unmet Demand Signals</option>
-            <option value="SOLD_OUT">Sold-Out Only (0 Seats Left)</option>
-          </select>
+          <div ref={modeRef} style={{ position: "relative" }}>
+            <button
+              type="button"
+              onClick={() => setModeOpen((prev) => !prev)}
+              style={{
+                padding: "7px 10px",
+                borderRadius: "8px",
+                border: modeOpen ? "1.5px solid #cf2e2e" : "1px solid #cbd5e1",
+                fontSize: "0.8rem",
+                fontWeight: "700",
+                background: "#ffffff",
+                color: "#1e293b",
+                display: "flex",
+                alignItems: "center",
+                gap: "8px",
+                cursor: "pointer"
+              }}
+            >
+              <span>{mode === "SOLD_OUT" ? "Sold-Out Only (0 Seats Left)" : "All Unmet Demand Signals"}</span>
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#64748b" strokeWidth="2.5" style={{ transform: modeOpen ? "rotate(180deg)" : "rotate(0deg)", transition: "transform 0.15s" }}>
+                <polyline points="6 9 12 15 18 9" />
+              </svg>
+            </button>
+            {modeOpen && (
+              <div
+                style={{
+                  position: "absolute",
+                  top: "calc(100% + 4px)",
+                  left: 0,
+                  minWidth: "230px",
+                  background: "#ffffff",
+                  border: "1px solid #e2e8f0",
+                  borderRadius: "8px",
+                  boxShadow: "0 10px 25px rgba(15, 23, 42, 0.12)",
+                  zIndex: 50,
+                  overflow: "hidden"
+                }}
+              >
+                {[
+                  { value: "ALL", label: "All Unmet Demand Signals" },
+                  { value: "SOLD_OUT", label: "Sold-Out Only (0 Seats Left)" }
+                ].map((opt) => {
+                  const isSelected = mode === opt.value;
+                  const isHovered = hoveredMode === opt.value;
+                  return (
+                    <div
+                      key={opt.value}
+                      onMouseEnter={() => setHoveredMode(opt.value)}
+                      onMouseLeave={() => setHoveredMode(null)}
+                      onClick={() => {
+                        setMode(opt.value);
+                        setModeOpen(false);
+                      }}
+                      style={{
+                        padding: "9px 12px",
+                        fontSize: "0.8rem",
+                        fontWeight: isSelected ? "800" : "600",
+                        cursor: "pointer",
+                        background: isSelected ? "#cf2e2e" : isHovered ? "#fef2f2" : "#ffffff",
+                        color: isSelected ? "#ffffff" : isHovered ? "#cf2e2e" : "#334155",
+                        transition: "background 0.12s, color 0.12s"
+                      }}
+                    >
+                      {opt.label}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
 
           <label style={{ display: "inline-flex", alignItems: "center", gap: "6px", fontSize: "0.78rem", fontWeight: "700", color: "#475569" }}>
             From:

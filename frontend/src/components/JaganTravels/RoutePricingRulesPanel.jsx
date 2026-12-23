@@ -85,7 +85,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
   };
 
   return (
-    <div style={{ background: "#ffffff", padding: "22px", borderRadius: "16px", border: "1.5px solid #cbd5e1", marginBottom: "24px", textAlign: "left" }}>
+    <div style={{ background: "#ffffff", padding: "22px", borderRadius: "20px", border: "1px solid #e2e8f0", boxShadow: "0 4px 20px rgba(15, 23, 42, 0.04)", marginBottom: "24px", textAlign: "left" }}>
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start", flexWrap: "wrap", gap: "12px", marginBottom: "16px" }}>
         <div>
           <h4 style={{ margin: 0, fontSize: "1.08rem", fontWeight: "900", color: "#0f172a" }}>
@@ -97,20 +97,20 @@ export default function RoutePricingRulesPanel({ showAlert }) {
         </div>
       </div>
 
-      <div style={{ overflowX: "auto", marginBottom: "20px" }}>
-        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", textAlign: "left" }}>
+      <div style={{ marginBottom: "20px", background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
+        <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.66rem", textAlign: "left" }}>
           <thead>
-            <tr style={{ background: "#f1f5f9", borderBottom: "1.5px solid #cbd5e1" }}>
-              <th style={{ padding: "10px" }}>Route</th>
-              <th style={{ padding: "10px" }}>Min Fare (₹)</th>
-              <th style={{ padding: "10px" }}>Base Fare (₹)</th>
-              <th style={{ padding: "10px" }}>Max Fare (₹)</th>
-              <th style={{ padding: "10px" }}>Early Bird (15d+ Off %)</th>
-              <th style={{ padding: "10px" }}>Low Load (&lt;40% Off %)</th>
-              <th style={{ padding: "10px" }}>Scarcity (&le;5 Left +%)</th>
-              <th style={{ padding: "10px", textAlign: "center" }}>Auto</th>
-              <th style={{ padding: "10px", textAlign: "center" }}>Live Preview</th>
-              <th style={{ padding: "10px", textAlign: "center" }}>Actions</th>
+            <tr style={{ background: "#ffffff", borderBottom: "1px solid #e2e8f0" }}>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Route</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Min (₹)</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Base (₹)</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Max (₹)</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Early Bird %</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Low Load %</th>
+              <th style={{ padding: "8px 5px", whiteSpace: "nowrap" }}>Scarcity %</th>
+              <th style={{ padding: "8px 5px", textAlign: "center", whiteSpace: "nowrap" }}>Auto</th>
+              <th style={{ padding: "8px 5px", textAlign: "center", whiteSpace: "nowrap" }}>Live Preview</th>
+              <th style={{ padding: "8px 5px", textAlign: "center", whiteSpace: "nowrap" }}>Actions</th>
             </tr>
           </thead>
           <tbody>
@@ -129,7 +129,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       min="100"
                       value={r.minFareInr ?? 750}
                       onChange={(e) => updateLocalField(r.routeCode, "minFareInr", e.target.value)}
-                      style={{ width: "76px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "56px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px" }}>
@@ -138,7 +138,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       min="100"
                       value={r.baseFareInr ?? 1000}
                       onChange={(e) => updateLocalField(r.routeCode, "baseFareInr", e.target.value)}
-                      style={{ width: "76px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "56px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px" }}>
@@ -147,7 +147,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       min="100"
                       value={r.maxFareInr ?? 1650}
                       onChange={(e) => updateLocalField(r.routeCode, "maxFareInr", e.target.value)}
-                      style={{ width: "76px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "56px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px" }}>
@@ -157,7 +157,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       max="40"
                       value={r.earlyBirdDiscountPct ?? 10}
                       onChange={(e) => updateLocalField(r.routeCode, "earlyBirdDiscountPct", e.target.value)}
-                      style={{ width: "62px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "46px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px" }}>
@@ -167,7 +167,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       max="40"
                       value={r.lowLoadDiscountPct ?? 10}
                       onChange={(e) => updateLocalField(r.routeCode, "lowLoadDiscountPct", e.target.value)}
-                      style={{ width: "62px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "46px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px" }}>
@@ -177,7 +177,7 @@ export default function RoutePricingRulesPanel({ showAlert }) {
                       max="50"
                       value={r.scarcitySurgePct ?? 15}
                       onChange={(e) => updateLocalField(r.routeCode, "scarcitySurgePct", e.target.value)}
-                      style={{ width: "62px", padding: "5px 7px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.78rem", fontWeight: "700" }}
+                      style={{ width: "46px", padding: "4px 5px", borderRadius: "6px", border: "1px solid #cbd5e1", fontSize: "0.7rem", fontWeight: "700" }}
                     />
                   </td>
                   <td style={{ padding: "9px 6px", textAlign: "center" }}>

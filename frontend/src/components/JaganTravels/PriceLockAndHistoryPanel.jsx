@@ -14,6 +14,8 @@ export default function PriceLockAndHistoryPanel({ buses, showAlert }) {
   const [locks, setLocks] = useState([]);
   const [history, setHistory] = useState([]);
   const [loadingHistory, setLoadingHistory] = useState(false);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [historyRowsPerPage, setHistoryRowsPerPage] = useState(10);
 
   const [applyMode, setApplyMode] = useState("BUS"); // BUS | ROUTE
   const [selectedBusId, setSelectedBusId] = useState("");
@@ -376,21 +378,21 @@ export default function PriceLockAndHistoryPanel({ buses, showAlert }) {
             No fare change history recorded for this filter yet. Lock a fare, update a route rule, or run a live customer search to see entries here.
           </div>
         ) : (
-          <div style={{ overflowX: "auto", maxHeight: "380px", overflowY: "auto" }}>
+          <div style={{ overflowX: "auto", background: "#ffffff", borderRadius: "12px", border: "1px solid #e2e8f0", boxShadow: "0 1px 3px rgba(15, 23, 42, 0.04)" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: "0.78rem", textAlign: "left" }}>
-              <thead style={{ position: "sticky", top: 0, background: "#f1f5f9", zIndex: 1 }}>
-                <tr style={{ borderBottom: "1.5px solid #cbd5e1" }}>
-                  <th style={{ padding: "9px" }}>When</th>
-                  <th style={{ padding: "9px" }}>Type</th>
-                  <th style={{ padding: "9px" }}>Bus / Route</th>
-                  <th style={{ padding: "9px" }}>Travel Date</th>
-                  <th style={{ padding: "9px", textAlign: "right" }}>Previous → New Fare</th>
-                  <th style={{ padding: "9px" }}>By</th>
-                  <th style={{ padding: "9px" }}>Reason / Factors</th>
+              <thead style={{ background: "#ffffff" }}>
+                <tr style={{ borderBottom: "1px solid #e2e8f0" }}>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>When</th>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Type</th>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Bus / Route</th>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Travel Date</th>
+                  <th style={{ padding: "10px 8px", textAlign: "right", whiteSpace: "nowrap" }}>Previous → New Fare</th>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>By</th>
+                  <th style={{ padding: "10px 8px", whiteSpace: "nowrap" }}>Reason / Factors</th>
                 </tr>
               </thead>
               <tbody>
-                {history.map((h) => {
+                {history.slice((historyPage - 1) * historyRowsPerPage, historyPage * historyRowsPerPage).map((h) => {
                   const badge = badgeStyle(h.changeType);
                   const prev = h.previousFare ?? h.baseFare;
                   const diff = prev != null && h.finalFare != null ? Math.round(h.finalFare - prev) : 0;
@@ -427,6 +429,62 @@ export default function PriceLockAndHistoryPanel({ buses, showAlert }) {
                 })}
               </tbody>
             </table>
+            {(() => {
+              const totalEntries = history.length;
+              const totalPages = Math.max(1, Math.ceil(totalEntries / historyRowsPerPage));
+              const safePage = Math.min(historyPage, totalPages);
+              const startEntry = totalEntries === 0 ? 0 : (safePage - 1) * historyRowsPerPage + 1;
+              const endEntry = Math.min(safePage * historyRowsPerPage, totalEntries);
+              const pageNumbers = Array.from({ length: totalPages }, (_, i) => i + 1);
+              return (
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "12px 16px", borderTop: "1px solid #e2e8f0", background: "#ffffff", flexWrap: "wrap", gap: "12px", fontSize: "0.8rem", color: "#64748b" }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "14px", flexWrap: "wrap" }}>
+                    <span>
+                      Showing <strong style={{ color: "#1e293b" }}>{startEntry}</strong> to <strong style={{ color: "#1e293b" }}>{endEntry}</strong> of <strong style={{ color: "#1e293b" }}>{totalEntries}</strong> entries
+                    </span>
+                    <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                      <span>Rows per page:</span>
+                      <select
+                        value={historyRowsPerPage}
+                        onChange={(e) => { setHistoryRowsPerPage(Number(e.target.value)); setHistoryPage(1); }}
+                        style={{ padding: "4px 8px", borderRadius: "6px", border: "1px solid #cbd5e1", background: "#ffffff", color: "#1e293b", fontWeight: "600", fontSize: "0.8rem", cursor: "pointer" }}
+                      >
+                        <option value={10}>10</option>
+                        <option value={25}>25</option>
+                        <option value={50}>50</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div style={{ display: "flex", alignItems: "center", gap: "4px" }}>
+                    <button type="button" disabled={safePage <= 1} onClick={() => setHistoryPage(1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>«</button>
+                    <button type="button" disabled={safePage <= 1} onClick={() => setHistoryPage(safePage - 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage <= 1 ? "#cbd5e1" : "#475569", cursor: safePage <= 1 ? "not-allowed" : "pointer", fontWeight: "600" }}>‹</button>
+                    {pageNumbers.map((num) => (
+                      <button
+                        key={num}
+                        type="button"
+                        onClick={() => setHistoryPage(num)}
+                        style={{
+                          minWidth: "30px",
+                          height: "30px",
+                          padding: "0 8px",
+                          borderRadius: "6px",
+                          border: num === safePage ? "1px solid #cf2e2e" : "1px solid #e2e8f0",
+                          background: num === safePage ? "#cf2e2e" : "#ffffff",
+                          color: num === safePage ? "#ffffff" : "#475569",
+                          cursor: "pointer",
+                          fontWeight: "700",
+                          fontSize: "0.78rem"
+                        }}
+                      >
+                        {num}
+                      </button>
+                    ))}
+                    <button type="button" disabled={safePage >= totalPages} onClick={() => setHistoryPage(safePage + 1)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>›</button>
+                    <button type="button" disabled={safePage >= totalPages} onClick={() => setHistoryPage(totalPages)} style={{ minWidth: "30px", height: "30px", padding: "0 6px", borderRadius: "6px", border: "1px solid #e2e8f0", background: "#ffffff", color: safePage >= totalPages ? "#cbd5e1" : "#475569", cursor: safePage >= totalPages ? "not-allowed" : "pointer", fontWeight: "600" }}>»</button>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         )}
       </div>

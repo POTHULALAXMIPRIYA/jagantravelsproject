@@ -11174,7 +11174,7 @@ const userMemories = memories.filter(
         </div>
       )}
 
-        <div className="jt-main-dashboard">
+        <div className={`jt-main-dashboard${showAdminPage ? " jt-main-dashboard-admin" : ""}`}>
         {showAdminPage ? (
           renderAdminPage()
         ) : showAboutPage ? (
